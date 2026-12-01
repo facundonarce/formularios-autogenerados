@@ -1,9 +1,10 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
-    "api/form.js": { "maxDuration": 60 },
-    "api/admin.js": { "maxDuration": 60 },
-    "api/cron.js": { "maxDuration": 60 },
+    "api/form.js": { "maxDuration": 300, "includeFiles": "node_modules/ffmpeg-static/ffmpeg" },
+    "api/admin.js": { "maxDuration": 300, "includeFiles": "node_modules/ffmpeg-static/ffmpeg" },
+    "api/cron.js": { "maxDuration": 300, "includeFiles": "node_modules/ffmpeg-static/ffmpeg" },
+    "api/captura.js": { "maxDuration": 60, "includeFiles": "node_modules/ffmpeg-static/ffmpeg" },
     "api/upload.js": { "maxDuration": 30 },
     "api/setup.js": { "maxDuration": 60 }
   },

@@ -77,7 +77,32 @@ async function accionDemo(b) {
 }
 
 /* ---------------- API pública ---------------- */
+// Capturas de incidencias: se piden de a 2 por vez para no saturar el servidor.
+let capturasActivas = 0;
+const colaCapturas = [];
+async function turnoCaptura(fn) {
+  if (capturasActivas >= 2) await new Promise((ok) => colaCapturas.push(ok));
+  capturasActivas += 1;
+  try { return await fn(); } finally { capturasActivas -= 1; colaCapturas.shift()?.(); }
+}
+const cacheCapturas = new Map();
+
 export const api = {
+  // Devuelve un object URL con el JPG de la captura de una incidencia (o null en el demo).
+  captura(respuestaId) {
+    if (DEMO) return Promise.resolve(null);
+    if (!cacheCapturas.has(respuestaId)) {
+      const p = turnoCaptura(async () => {
+        const r = await fetch(`/api/captura?respuesta=${encodeURIComponent(respuestaId)}`, { headers: tokenGoogle ? { Authorization: `Bearer ${tokenGoogle}` } : {} });
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `Error ${r.status}`);
+        return URL.createObjectURL(await r.blob());
+      });
+      p.catch(() => cacheCapturas.delete(respuestaId));
+      cacheCapturas.set(respuestaId, p);
+    }
+    return cacheCapturas.get(respuestaId);
+  },
+
   async dataset() {
     if (DEMO) { await espera(600); return { ...clonar(demoDb()), sincronizado: new Date().toISOString(), usuario: USUARIO_DEMO }; }
     return pedir('/api/admin');

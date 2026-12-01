@@ -25,6 +25,7 @@ Abre el panel con datos de ejemplo (30 tiendas, 7 semanas). La pantalla de la ta
 ```
 api/
   admin.js        GET dataset del panel · POST reenviar, no_realizado, revisar, cruce, programar_ahora
+  captura.js      GET ?respuesta=<id> → JPG de la captura de una incidencia (la genera si falta)
   form.js         GET abrir (token de un solo uso) · GET ?tienda=<clave> (pantalla de espera) · POST toma, terminar, cancelar
                   (al registrar una toma responde enseguida y la evalúa con IA en segundo plano con waitUntil)
   upload.js       subida del video a Google Drive en partes (sesión reanudable)
@@ -59,6 +60,10 @@ tests/                 node --test (lógica + servicio con Sheet en memoria)
    videos de la toma juntos, con sus preguntas (`waitUntil` de Vercel). Si se corta o falla, la tarea programada la
    retoma a los 3 minutos y reintenta hasta 6 veces; también está el botón "Reevaluar con IA" del panel.
    Respuestas con confianza < 70 o con código no escuchado quedan "pendientes" y no suman hasta que alguien las revisa.
+   **Capturas:** por cada incidencia la función saca con ffmpeg (paquete `ffmpeg-static`) el cuadro del video en el
+   segundo que marcó la IA, lo guarda como JPG en la misma carpeta de Drive y anota su id en `Respuestas.captura`.
+   El panel las muestra como miniatura en el motivo (tocándola se ve en grande) vía `GET /api/captura?respuesta=<id>`;
+   si una respuesta no tiene captura (las anteriores a esta función), ese endpoint la genera en el momento.
 5. **Cancelar:** si entra un cliente, el encargado cancela. Un responsable decide desde **Reenvíos** si reenvía
    (ahora o en la próxima franja), siempre con otras tomas y productos. Máximo 2 reenvíos; si nadie lo reenvía en
    72 h queda *No realizado*.

@@ -1,6 +1,8 @@
 // Drawer con el detalle de un formulario: datos, cadena de reenvíos, evidencias y respuestas por toma.
-import { useState } from 'react';
-import { Video, Mic, CheckCircle2, AlertTriangle, Clock, ExternalLink, Sparkles, Loader2 } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
+import { Video, Mic, CheckCircle2, AlertTriangle, Clock, ExternalLink, Sparkles, Loader2, ImageOff, X } from 'lucide-react';
+import { api } from '../lib/api.js';
 import { useDatos } from '../lib/datos.jsx';
 import { Drawer, Card, CardTitle, Badge, Tabla, Guion, LinkCopiable, Boton, Aviso } from './ui.jsx';
 import { fechaHora, pct, colorPct, TONO_ESTADO, nombreEstado } from '../lib/format.js';
@@ -21,8 +23,8 @@ export default function DetalleFormulario({ form, onCerrar }) {
   const { d, data, accion } = useDatos();
   const [reev, setReev] = useState({ cargando: false, msg: null });
   if (!form) return null;
-  // Tomas (no videos) con error de la IA o que quedaron sin evaluar más de 3 minutos.
-  const conError = new Set(form.evidencias.filter((e) => e.error || (!e.evaluado_at && Date.now() - Date.parse(e.creado_at || 0) > 3 * 60000)).map((e) => e.toma)).size;
+  // Tomas (no videos) con error de la IA o que quedaron sin evaluar más de 6 minutos.
+  const conError = new Set(form.evidencias.filter((e) => e.error || (!e.evaluado_at && Date.now() - Date.parse(e.creado_at || 0) > 6 * 60000)).map((e) => e.toma)).size;
   const puede = ['admin', 'responsable'].includes(data.usuario?.rol);
   async function reevaluar() {
     setReev({ cargando: true, msg: null });
@@ -117,6 +119,10 @@ export default function DetalleFormulario({ form, onCerrar }) {
       {tomas.map((tid) => {
         const toma = d.tomaPorId[tid] || { nombre: tid };
         const evs = form.evidencias.filter((e) => e.toma === tid);
+        // Formulario terminado sin esta toma: si duró todo el tiempo disponible, fue porque se terminó el tiempo.
+        const duro = (Date.parse(form.completado_at) - Date.parse(form.abierto_at)) / 60000;
+        const sinEvidencia = form.estado !== 'completado' ? 'Sin evidencia'
+          : duro >= Number(data.config?.ventana_completar_min || 10) - 0.2 ? 'No se grabó: se terminó el tiempo' : 'No se grabó';
         const ev = evs[0];
         const segs = evs.reduce((acc, e) => acc + (Number(e.segundos) || 0), 0);
         const analizando = evs.length > 0 && evs.every((e) => !e.evaluado_at && !e.error);
@@ -130,7 +136,7 @@ export default function DetalleFormulario({ form, onCerrar }) {
                 {analizando && <Badge tono="medio"><Loader2 className="w-3 h-3 mr-0.5 girar" />Analizando con IA</Badge>}
                 {ev.codigo_ok && <span className="inline-flex items-center gap-1"><Mic className="w-3 h-3" />Código {ev.codigo_ok === 'SI' ? <CheckCircle2 className="w-3.5 h-3.5 text-ok" /> : <AlertTriangle className="w-3.5 h-3.5 text-mal" />}</span>}
               </span>
-            ) : <Badge tono="neutro">Sin evidencia</Badge>}>{tid} · {toma.nombre}</CardTitle>
+            ) : <Badge tono={form.estado === 'completado' ? 'mal' : 'neutro'}>{sinEvidencia}</Badge>}>{tid} · {toma.nombre}</CardTitle>
             {evs.some((e) => e.url) ? (
               <div className={`grid gap-2 mb-3 ${evs.length > 1 ? 'grid-cols-2 sm:grid-cols-3' : ''}`}>
                 {evs.filter((e) => e.url).map((e, i) => (
@@ -154,12 +160,70 @@ export default function DetalleFormulario({ form, onCerrar }) {
                 { key: 'final', titulo: 'Final', render: (r) => r.revision === 'pendiente'
                   ? <Badge tono="medio"><Clock className="w-3 h-3 mr-0.5" />Revisar</Badge>
                   : <BadgeRespuesta pregunta={d.preguntaPorNum[Number(r.pregunta)]} valor={r.respuesta_final || r.respuesta} /> },
-                { key: 'motivo', titulo: 'Motivo', ancho: 200, render: (r) => <span className="text-[11px]">{r.motivo}{Number(r.segundo) >= 0 ? <span className="text-muted"> · seg. {r.segundo}</span> : ''}</span> },
+                { key: 'motivo', titulo: 'Motivo', ancho: 200, render: (r) => (
+                  <div>
+                    <span className="text-[11px]">{r.motivo}{Number(r.segundo) >= 0 ? <span className="text-muted"> · seg. {r.segundo}</span> : ''}</span>
+                    {Number(r.segundo) >= 0 && esNegativa(d.preguntaPorNum[Number(r.pregunta)] || {}, r.respuesta) && (
+                      <Captura respuesta={r} pregunta={d.preguntaPorNum[Number(r.pregunta)]} />
+                    )}
+                  </div>
+                ) },
               ]} filas={resp} />
             )}
           </Card>
         );
       })}
     </Drawer>
+  );
+}
+
+/* ---------------- Captura de una incidencia ---------------- */
+// Miniatura del cuadro del video en el segundo que marcó la IA. Al tocarla se ve en grande.
+function Captura({ respuesta, pregunta }) {
+  const [url, setUrl] = useState(null);
+  const [estado, setEstado] = useState('cargando'); // cargando | lista | error | sin
+  const [grande, setGrande] = useState(false);
+
+  useEffect(() => {
+    let vivo = true;
+    api.captura(respuesta.id)
+      .then((u) => { if (!vivo) return; if (u) { setUrl(u); setEstado('lista'); } else setEstado('sin'); })
+      .catch(() => vivo && setEstado('error'));
+    return () => { vivo = false; };
+  }, [respuesta.id]);
+
+  useEffect(() => {
+    if (!grande) return;
+    const esc = (e) => e.key === 'Escape' && setGrande(false);
+    window.addEventListener('keydown', esc);
+    return () => window.removeEventListener('keydown', esc);
+  }, [grande]);
+
+  if (estado === 'sin') return null;
+  if (estado === 'cargando') {
+    return <div className="mt-1.5 w-28 h-16 rounded-lg bg-sec border border-borde flex items-center justify-center"><Loader2 className="w-4 h-4 text-muted girar" /></div>;
+  }
+  if (estado === 'error') {
+    return <div className="mt-1.5 inline-flex items-center gap-1 text-[10px] text-muted"><ImageOff className="w-3.5 h-3.5" />Sin captura</div>;
+  }
+  return (
+    <>
+      <button type="button" onClick={() => setGrande(true)} className="mt-1.5 block rounded-lg overflow-hidden border border-borde hover:border-marca bg-tx" title="Ver captura">
+        <img src={url} alt={`Captura en el segundo ${respuesta.segundo}`} className="h-16 max-w-[8rem] object-contain" />
+      </button>
+      {grande && createPortal(
+        <div className="fixed inset-0 z-[100] bg-tx/80 flex items-center justify-center p-4" onClick={() => setGrande(false)}>
+          <div className="relative max-w-4xl w-full" onClick={(e) => e.stopPropagation()}>
+            <button type="button" onClick={() => setGrande(false)} className="absolute -top-10 right-0 text-white/80 hover:text-white" aria-label="Cerrar"><X className="w-6 h-6" /></button>
+            <img src={url} alt="" className="mx-auto max-h-[75vh] rounded-xl object-contain bg-black" />
+            <div className="mt-3 text-center text-sm text-white">
+              <div className="font-semibold">{pregunta?.texto_incidencia || pregunta?.texto}</div>
+              <div className="text-white/75 text-xs mt-1">{respuesta.motivo} · seg. {respuesta.segundo}</div>
+            </div>
+          </div>
+        </div>,
+        document.body,
+      )}
+    </>
   );
 }

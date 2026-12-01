@@ -2,6 +2,7 @@
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { SHEET_SCHEMA, PREGUNTAS, TIENDAS, TOMAS, USUARIOS, CONFIG_DEFAULT } from '../shared/catalog.js';
+import { esNegativa } from '../shared/logic.js';
 
 const db = {
   Config: Object.entries(CONFIG_DEFAULT).map(([clave, valor]) => ({ clave, valor: String(valor) })),
@@ -30,14 +31,24 @@ mock.module('../api/_lib/gemini.js', {
       llamadasGemini.push({ videos: videos.length });
       return {
         codigo_escuchado: codigo,
-        respuestas: preguntas.map((p, i) => ({ pregunta: p.num, respuesta: p.tipo_respuesta === 'escala' ? (i === 0 ? 'Regular' : 'Buena') : 'Si', confianza: i === 1 ? 50 : 90, motivo: 'x', segundo: 3, video: videos.length })),
+        respuestas: preguntas.map((p, i) => ({ pregunta: p.num, respuesta: p.tipo_respuesta === 'escala' ? (i === 0 ? 'Regular' : 'Buena') : (i === 0) === (String(p.positivo).toUpperCase() === 'SI') ? 'No' : 'Si', confianza: i === 1 ? 50 : 90, motivo: 'x', segundo: 3, video: videos.length })),
       };
     },
   },
 });
 
 mock.module('../api/_lib/drive.js', {
-  namedExports: { descargar: async () => ({ bytes: new Uint8Array([1, 2, 3]), mime: 'video/webm' }) },
+  namedExports: {
+    descargar: async (id) => ({ bytes: new Uint8Array(String(id).startsWith('CAP') ? [0xff, 0xd8] : [1, 2, 3]), mime: 'video/webm' }),
+    subirChico: async ({ nombre }) => { capturasSubidas.push(nombre); return `CAP${capturasSubidas.length}`; },
+  },
+});
+const capturasSubidas = [];
+mock.module('../api/_lib/captura.js', {
+  namedExports: {
+    extraerCuadro: async (bytes, seg) => Buffer.from(`jpg@${seg}`),
+    videoDelMotivo: (m) => Number((String(m || '').match(/^Video (\d+):/) || [])[1] || 1),
+  },
 });
 
 const s = await import('../api/_lib/servicio.js');
@@ -77,6 +88,21 @@ test('despacho, apertura, toma, cierre y puntaje', async () => {
   const resp = db.Respuestas.filter((x) => x.formulario_id === f.id);
   assert.ok(resp.length > 0);
   assert.ok(resp.some((x) => x.revision === 'pendiente'));
+  // Las incidencias con segundo quedan con su captura en Drive; las respuestas positivas no.
+  const conCaptura = resp.filter((x) => x.captura);
+  assert.ok(conCaptura.length > 0);
+  const porNum = Object.fromEntries(db.Preguntas.map((q) => [Number(q.num), q]));
+  for (const x of resp) assert.equal(!!x.captura, esNegativa(porNum[Number(x.pregunta)], x.respuesta), `captura de P${x.pregunta}`);
+  assert.ok(capturasSubidas[0].includes(`_${f.id}_${toma}_P`));
+  // El panel la pide: si ya existe la lee de Drive; si falta (respuestas viejas) la genera y la guarda.
+  const ctxP = await s.cargar();
+  assert.deepEqual([...(await s.capturaDeRespuesta(ctxP, conCaptura[0].id)).jpg], [0xff, 0xd8]);
+  conCaptura[0].captura = '';
+  const gen = await s.capturaDeRespuesta(await s.cargar(), conCaptura[0].id);
+  assert.equal(String(gen.jpg), `jpg@${conCaptura[0].segundo}`);
+  assert.ok(conCaptura[0].captura.startsWith('CAP'));
+  const positiva = resp.find((x) => !x.captura);
+  await assert.rejects(() => s.capturaDeRespuesta(ctxP, positiva.id), /no tiene captura/);
   // Una segunda llamada no duplica respuestas.
   assert.equal((await s.evaluarTomaPendiente(f.id, toma)).omitida, true);
   assert.equal(db.Respuestas.filter((x) => x.formulario_id === f.id).length, resp.length);

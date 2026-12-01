@@ -76,7 +76,7 @@ export const SHEET_SCHEMA = {
   Formularios: ['id', 'token', 'tienda_id', 'tipo', 'estado', 'programado_para', 'enviado_at', 'recordado_at', 'abierto_at', 'completado_at',
     'tomas', 'productos', 'codigo', 'origen_id', 'reenvio_n', 'reenviado_por', 'cancel_motivo', 'slack_channel', 'slack_ts', 'cruce_camaras', 'cruce_resultado', 'cruce_por'],
   Evidencias: ['id', 'formulario_id', 'toma', 'archivo_id', 'url', 'segundos', 'codigo_ok', 'creado_at', 'evaluado_at', 'error'],
-  Respuestas: ['id', 'formulario_id', 'tienda_id', 'fecha', 'pregunta', 'respuesta', 'confianza', 'motivo', 'segundo', 'revision', 'respuesta_final', 'revisado_por', 'revisado_at'],
+  Respuestas: ['id', 'formulario_id', 'tienda_id', 'fecha', 'pregunta', 'respuesta', 'confianza', 'motivo', 'segundo', 'revision', 'respuesta_final', 'revisado_por', 'revisado_at', 'captura'],
   Usuarios: ['email', 'nombre', 'rol'],
   Config: ['clave', 'valor'],
 };

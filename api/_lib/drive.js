@@ -80,3 +80,22 @@ export function verificar(ticket) {
   if (Date.now() > datos.exp) throw error(410, 'La subida venció');
   return datos;
 }
+
+// Sube un archivo chico de una sola vez (capturas JPG de las incidencias). Devuelve el id.
+export async function subirChico({ nombre, mime, bytes }) {
+  const carpeta = process.env.DRIVE_FOLDER_ID;
+  if (!carpeta) throw new Error('Falta DRIVE_FOLDER_ID');
+  const limite = `captura${crypto.randomBytes(8).toString('hex')}`;
+  const cuerpo = Buffer.concat([
+    Buffer.from(`--${limite}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name: nombre, parents: [carpeta], mimeType: mime })}\r\n--${limite}\r\nContent-Type: ${mime}\r\n\r\n`),
+    Buffer.from(bytes),
+    Buffer.from(`\r\n--${limite}--`),
+  ]);
+  const r = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id', {
+    method: 'POST',
+    headers: { Authorization: await bearer(), 'Content-Type': `multipart/related; boundary=${limite}` },
+    body: cuerpo,
+  });
+  if (!r.ok) throw new Error(`Drive: no se pudo subir la captura (${r.status} ${await r.text()})`);
+  return (await r.json()).id;
+}

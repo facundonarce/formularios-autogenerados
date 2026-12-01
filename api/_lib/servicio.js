@@ -7,7 +7,8 @@ import {
 import { leerTablas, agregarFilas, actualizarFilas, parseJson, configDesde, preguntasDesde, tomasDesde } from './sheets.js';
 import * as slack from './slack.js';
 import { evaluarToma } from './gemini.js';
-import { descargar } from './drive.js';
+import { descargar, subirChico } from './drive.js';
+import { extraerCuadro, videoDelMotivo } from './captura.js';
 import { error } from './http.js';
 
 const TABLAS = ['Config', 'Tiendas', 'Preguntas', 'Tomas', 'Formularios', 'Evidencias', 'Respuestas', 'Usuarios'];
@@ -307,7 +308,7 @@ const intentosDe = (ev) => Number((String(ev.error || '').match(/^\[(\d+)\]/) ||
 // Una evidencia sin evaluar y sin error: la está evaluando el envío de la tablet o quedó colgada.
 const sinEvaluar = (e) => !e.evaluado_at && !e.error;
 // Pasado este tiempo, una toma sin evaluar se considera colgada y la retoma la tarea programada o el panel.
-const ESPERA_SEGUNDO_PLANO_MS = 3 * 60000;
+const ESPERA_SEGUNDO_PLANO_MS = 6 * 60000; // más que el maxDuration (300 s) de la función que evalúa
 const colgada = (e, ahora = Date.now()) => sinEvaluar(e) && ahora - Date.parse(e.creado_at || 0) >= ESPERA_SEGUNDO_PLANO_MS;
 
 // Grupos { formulario_id, toma, evs } con todos los clips de cada toma, en orden de carga.
@@ -335,14 +336,16 @@ async function evaluarGrupo(ctx, f, evs) {
     for (const ev of evs) videos.push(await descargar(ev.archivo_id));
     const r = await evaluarToma({ videos, toma: tomaDef, preguntas, productos: parseJson(f.productos, []), codigo: f.codigo, tienda });
     const codigoOk = String(r.codigo_escuchado || '').replace(/\D/g, '') === String(f.codigo) ? 'SI' : 'NO';
-    await agregarFilas('Respuestas', r.respuestas.map((x) => ({
+    const filas = r.respuestas.map((x) => ({
       id: nuevoId('R'), formulario_id: f.id, tienda_id: tienda.id, fecha: evs[0].creado_at || iso(new Date()),
       pregunta: x.pregunta, respuesta: x.respuesta, confianza: x.confianza,
       motivo: evs.length > 1 && Number(x.video) > 0 ? `Video ${x.video}: ${x.motivo}` : x.motivo,
       segundo: x.segundo ?? -1,
       // Si el código no coincide, todo va a revisión.
       revision: Number(x.confianza) < umbral || codigoOk === 'NO' ? 'pendiente' : 'ok',
-    })));
+    }));
+    await capturarIncidencias(filas, preguntas, (fila) => videos[videoDelMotivo(fila.motivo) - 1] || videos[0], f, toma);
+    await agregarFilas('Respuestas', filas);
     const cuando = iso(new Date());
     await actualizarFilas('Evidencias', evs.map((ev) => ({ _row: ev._row, error: '', codigo_ok: codigoOk, evaluado_at: cuando })));
     return { ok: true };
@@ -352,6 +355,51 @@ async function evaluarGrupo(ctx, f, evs) {
     await actualizarFilas('Evidencias', evs.map((ev) => ({ _row: ev._row, error: `[${n}] ${msg}` })));
     return { ok: false, error: msg };
   }
+}
+
+/* ---------------- Capturas de las incidencias ---------------- */
+
+const lleva_captura = (fila, pregunta) => pregunta && Number(fila.segundo) >= 0 && esNegativa(pregunta, fila.respuesta);
+const nombreCaptura = (f, toma, fila) => `${String(f.enviado_at || iso(new Date())).slice(0, 10)}_${f.tienda_id}_${f.id}_${toma}_P${fila.pregunta}_s${Math.round(Number(fila.segundo))}.jpg`;
+
+async function generarCaptura(video, fila, f, toma) {
+  const jpg = await extraerCuadro(video.bytes, fila.segundo);
+  if (!jpg) return null;
+  return { id: await subirChico({ nombre: nombreCaptura(f, toma, fila), mime: 'image/jpeg', bytes: jpg }), jpg };
+}
+
+// Al evaluar: saca la captura de cada incidencia en el segundo que indicó la IA y la deja en Drive.
+// Hasta 10 por toma y ~20 s en total; si algo falla, la captura se genera después al abrirla en el panel.
+async function capturarIncidencias(filas, preguntas, videoDe, f, toma) {
+  const porNum = Object.fromEntries(preguntas.map((p) => [Number(p.num), p]));
+  const inicio = Date.now();
+  for (const fila of filas.filter((x) => lleva_captura(x, porNum[Number(x.pregunta)])).slice(0, 10)) {
+    if (Date.now() - inicio > 20000) break;
+    try {
+      const c = await generarCaptura(videoDe(fila), fila, f, toma);
+      if (c) fila.captura = c.id;
+    } catch (e) {
+      console.error('Captura', f.id, toma, fila.pregunta, e.message);
+    }
+  }
+}
+
+// Panel: devuelve el JPG de la captura de una respuesta. Si no existe (respuestas anteriores a esta función
+// o una captura que falló), la genera en el momento desde el video y la guarda.
+export async function capturaDeRespuesta(ctx, respuestaId) {
+  const fila = ctx.respuestas.find((x) => x.id === respuestaId);
+  if (!fila) throw error(404, 'Respuesta no encontrada');
+  if (fila.captura) return { jpg: (await descargar(fila.captura)).bytes };
+  const p = ctx.preguntas.find((x) => Number(x.num) === Number(fila.pregunta));
+  if (!lleva_captura(fila, p)) throw error(404, 'Esta respuesta no tiene captura');
+  const f = ctx.formularios.find((x) => x.id === fila.formulario_id);
+  const evs = ctx.evidencias.filter((e) => e.formulario_id === fila.formulario_id && e.toma === p.toma && e.archivo_id);
+  const ev = evs[videoDelMotivo(fila.motivo) - 1] || evs[0];
+  if (!f || !ev) throw error(404, 'No se encontró el video de esta toma');
+  const c = await generarCaptura(await descargar(ev.archivo_id), fila, f, p.toma);
+  if (!c) throw error(422, 'No se pudo sacar la captura del video');
+  await actualizarFilas('Respuestas', [{ _row: fila._row, captura: c.id }]);
+  return { jpg: c.jpg };
 }
 
 // Se llama justo después de registrar una toma, en segundo plano (la tablet no espera).
