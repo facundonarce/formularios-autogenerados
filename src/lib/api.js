@@ -118,7 +118,7 @@ export const api = {
       const tomas = ['T3', 'T1', 'T6', 'T5'].map((id) => ({ ...TOMAS.find((t) => t.id === id), hecha: false }));
       return {
         id: 'F-DEMO', tienda: { nombre: 'Tienda Recoleta', pais: 'Argentina' }, tipo: 'semanal', codigo: '4821',
-        limite: new Date(Date.now() + 10 * 60000).toISOString(),
+        limite: new Date(Date.now() + 15 * 60000).toISOString(), minutos: 15, max_video_seg: Number(new URLSearchParams(location.search).get('max')) || 120,
         productos: ['El cochecito exhibido más cerca de la caja', 'La butaca para auto exhibida en la tarima principal', 'La cuna exhibida más cerca del espejo'],
         tomas,
       };

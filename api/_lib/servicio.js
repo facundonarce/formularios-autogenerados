@@ -228,6 +228,7 @@ function payloadTablet(ctx, f) {
     codigo: f.codigo,
     limite: iso(limite),
     minutos: Number(ctx.config.ventana_completar_min),
+    max_video_seg: Number(ctx.config.max_video_seg) || 120,
     productos: parseJson(f.productos, []),
     tomas: ids.map((id) => {
       const t = ctx.tomas.find((x) => x.id === id) || { id, nombre: id, instruccion: '' };

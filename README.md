@@ -52,7 +52,7 @@ tests/                 node --test (lógica + servicio con Sheet en memoria)
 2. **Envío:** a la hora sorteada recién se eligen las tomas (T3 casi siempre; el resto ponderado por las fallas de la
    tienda), los productos de T3, el código de 4 dígitos y el token. La pantalla de espera de la tablet lo detecta
    (consulta cada 60 s), suena y muestra "Empezar ahora". En la etapa 2 se suma el aviso por Slack.
-3. **Tablet:** 15 min para abrir (recordatorio a los 10), 10 min para completar. Solo cámara en vivo, sin galería.
+3. **Tablet:** 15 min para abrir (recordatorio a los 10), 15 min para completar; cada video hasta 2 min (se corta solo). Solo cámara en vivo, sin galería.
    En cada toma se pueden grabar uno o varios videos (hasta 6), sin duración mínima; se pueden mirar y borrar
    antes de enviar. Cada video empieza con el código dicho en voz alta. La vista de la cámara respeta la orientación
    real (vertical u horizontal) y muestra el cuadro completo, igual a lo que se graba.

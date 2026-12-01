@@ -41,7 +41,8 @@ export const CONFIG_DEFAULT = {
   franjas: '10:00-11:00,14:00-15:00',      // hora local de cada tienda
   ventana_apertura_min: 15,                 // minutos para abrir el link
   recordatorio_min: 10,                     // recordatorio en el hilo
-  ventana_completar_min: 10,                // minutos para completar una vez abierto
+  ventana_completar_min: 15,                // minutos para completar una vez abierto
+  max_video_seg: 120,                       // duración máxima de cada video (la grabación se corta sola)
   tomas_por_formulario: 4,
   formularios_semanales: 1,
   dias_habiles: '1,2,3,4,5,6',              // 1 = lunes ... 7 = domingo

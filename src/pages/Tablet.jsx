@@ -56,6 +56,7 @@ function Reloj({ segundos }) {
 }
 
 /* ---------------- Grabadora de una toma ---------------- */
+const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.max(0, s) % 60).padStart(2, '0')}`;
 // Se pueden grabar varios videos por toma (hasta MAX_CLIPS), sin duración mínima. Todos se envían juntos.
 const MAX_CLIPS = 6;
 
@@ -65,7 +66,7 @@ function estiloCaja(aspecto) {
   return { aspectRatio: aspecto || 16 / 9, maxHeight: '62vh' };
 }
 
-function Grabadora({ codigo, onListo, simulada }) {
+function Grabadora({ codigo, onListo, simulada, maxSeg = 120 }) {
   const video = useRef(null);
   const stream = useRef(null);
   const rec = useRef(null);
@@ -119,6 +120,14 @@ function Grabadora({ codigo, onListo, simulada }) {
     return () => clearInterval(id);
   }, [estado]);
 
+  // Cada video dura como máximo maxSeg: al llegar, la grabación se corta sola y queda guardado.
+  useEffect(() => {
+    if (estado === 'grabando' && seg >= maxSeg) {
+      setAviso(`Cada video puede durar hasta ${mmss(maxSeg)}. Si te faltó mostrar algo, grabá otro video.`);
+      detener();
+    }
+  }, [estado, seg, maxSeg]); // eslint-disable-line react-hooks/exhaustive-deps
+
   function volverACamara() {
     setViendo(null);
     setEstado('lista');
@@ -150,7 +159,8 @@ function Grabadora({ codigo, onListo, simulada }) {
   }
 
   function detener() {
-    if (rec.current && rec.current.state !== 'inactive') { rec.current.stop(); return; }
+    // Con cámara real: frena la grabación (si ya se estaba frenando, no hace nada).
+    if (rec.current) { if (rec.current.state !== 'inactive') rec.current.stop(); return; }
     // Demo sin cámara: clip simulado.
     setViendo(clipsRef.current.length);
     setClips((cs) => [...cs, { blob: new Blob([]), url: null, segundos: Math.max(1, seg), mime: 'video/webm' }]);
@@ -200,8 +210,11 @@ function Grabadora({ codigo, onListo, simulada }) {
         {estado === 'grabando' && (
           <>
             <div className="absolute top-3 left-3 inline-flex items-center gap-1.5 bg-mal text-white rounded-lg px-2.5 py-1 text-sm font-bold tabular-nums">
-              <Circle className="w-3 h-3 fill-white pulso" />{seg}s
+              <Circle className="w-3 h-3 fill-white pulso" />{mmss(seg)} <span className="font-medium opacity-80">/ {mmss(maxSeg)}</span>
             </div>
+            {maxSeg - seg <= 15 && (
+              <div className="absolute top-3 right-3 bg-tx/75 text-white rounded-lg px-2.5 py-1 text-xs font-bold tabular-nums">Se corta en {Math.max(0, maxSeg - seg)}s</div>
+            )}
             {seg < 4 && (
               <div className="absolute inset-x-0 bottom-0 bg-tx/70 text-white text-center py-3 text-lg font-bold">
                 <Mic className="inline w-5 h-5 mr-1.5 -mt-1" />Decí en voz alta: <span className="tabular-nums tracking-widest text-marca-bg">{codigo}</span>
@@ -369,7 +382,7 @@ export default function Tablet() {
                 {form.productos.map((p, i) => <li key={p} className="text-sm text-tx bg-sec rounded-xl px-3 py-2"><b className="text-marca mr-1.5">{i + 1}.</b>{p}</li>)}
               </ol>
             )}
-            <p className="text-[11px] text-muted mt-3">Podés grabar uno o varios videos. Al empezar cada uno, decí el código: <b className="tabular-nums text-tx">{form.codigo}</b></p>
+            <p className="text-[11px] text-muted mt-3">Podés grabar uno o varios videos de hasta {(form.max_video_seg || 120) >= 60 ? `${Math.round((form.max_video_seg || 120) / 6) / 10} min` : `${form.max_video_seg} s`}. Al empezar cada uno, decí el código: <b className="tabular-nums text-tx">{form.codigo}</b></p>
           </div>
           {aviso && <div className="rounded-xl bg-medio-bg border border-medio/30 px-3 py-2 text-sm text-tx2">{aviso}</div>}
           {paso === 'enviando'
@@ -381,7 +394,7 @@ export default function Tablet() {
                 <span className="text-[11px] text-muted">No cierres esta pantalla.</span>
               </div>
             )
-            : <Grabadora key={toma.id} codigo={form.codigo} onListo={enviarToma} simulada={token === 'demo'} />}
+            : <Grabadora key={toma.id} codigo={form.codigo} maxSeg={form.max_video_seg || 120} onListo={enviarToma} simulada={token === 'demo'} />}
         </div>
       )}
 
