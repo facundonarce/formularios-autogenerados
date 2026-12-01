@@ -23,12 +23,16 @@ mock.module('../api/_lib/sheets.js', {
     tomasDesde: (fs) => fs.map((t) => ({ ...t, segundos_min: Number(t.segundos_min) })),
   },
 });
+const llamadasGemini = [];
 mock.module('../api/_lib/gemini.js', {
   namedExports: {
-    evaluarToma: async ({ preguntas, codigo }) => ({
-      codigo_escuchado: codigo,
-      respuestas: preguntas.map((p, i) => ({ pregunta: p.num, respuesta: p.tipo_respuesta === 'escala' ? (i === 0 ? 'Regular' : 'Buena') : 'Si', confianza: i === 1 ? 50 : 90, motivo: 'x', segundo: 3 })),
-    }),
+    evaluarToma: async ({ videos, preguntas, codigo }) => {
+      llamadasGemini.push({ videos: videos.length });
+      return {
+        codigo_escuchado: codigo,
+        respuestas: preguntas.map((p, i) => ({ pregunta: p.num, respuesta: p.tipo_respuesta === 'escala' ? (i === 0 ? 'Regular' : 'Buena') : 'Si', confianza: i === 1 ? 50 : 90, motivo: 'x', segundo: 3, video: videos.length })),
+      };
+    },
   },
 });
 
@@ -58,13 +62,39 @@ test('despacho, apertura, toma, cierre y puntaje', async () => {
   assert.equal(f.estado, 'abierto');
   assert.equal(p.tomas.length, 4);
   const toma = p.tomas[0].id;
+  // Registrar la toma no llama a la IA: responde enseguida.
   const r = await s.registrarToma({ token: f.token, toma, archivo: { id: 'drive123', link: 'https://drive/x' }, segundos: 30, mime: 'video/webm' });
-  assert.equal(r.codigo_ok, 'SI');
+  assert.equal(r.evaluacion, 'pendiente');
+  assert.equal(llamadasGemini.length, 0);
+  assert.equal(db.Respuestas.filter((x) => x.formulario_id === f.id).length, 0);
+  assert.equal(db.Evidencias[0].archivo_id, 'drive123');
+  assert.equal(db.Evidencias[0].evaluado_at, undefined);
+  // La evaluación corre después (en Vercel, con waitUntil).
+  const ev = await s.evaluarTomaPendiente(f.id, toma);
+  assert.equal(ev.ok, true);
+  assert.equal(db.Evidencias[0].codigo_ok, 'SI');
+  assert.ok(db.Evidencias[0].evaluado_at);
   const resp = db.Respuestas.filter((x) => x.formulario_id === f.id);
   assert.ok(resp.length > 0);
   assert.ok(resp.some((x) => x.revision === 'pendiente'));
+  // Una segunda llamada no duplica respuestas.
+  assert.equal((await s.evaluarTomaPendiente(f.id, toma)).omitida, true);
+  assert.equal(db.Respuestas.filter((x) => x.formulario_id === f.id).length, resp.length);
   await assert.rejects(() => s.registrarToma({ token: f.token, toma, archivo: { id: 'x', link: 'u' }, segundos: 30 }), /ya se cargó/);
-  assert.equal(db.Evidencias[0].archivo_id, 'drive123');
+
+  // Varios videos en una toma: se guardan todos y la IA los evalúa juntos en una sola llamada.
+  const toma2 = p.tomas[1].id;
+  await s.registrarToma({ token: f.token, toma: toma2, archivos: [{ id: 'v1', link: 'u1', segundos: 12 }, { id: 'v2', link: 'u2', segundos: 40 }] });
+  const evs2 = db.Evidencias.filter((e) => e.formulario_id === f.id && e.toma === toma2);
+  assert.deepEqual(evs2.map((e) => [e.archivo_id, e.segundos]), [['v1', 12], ['v2', 40]]);
+  const antes = llamadasGemini.length;
+  await s.evaluarTomaPendiente(f.id, toma2);
+  assert.equal(llamadasGemini.length, antes + 1);
+  assert.equal(llamadasGemini.at(-1).videos, 2);
+  assert.ok(evs2.every((e) => e.evaluado_at && e.codigo_ok === 'SI'));
+  assert.ok(db.Respuestas.some((x) => x.formulario_id === f.id && String(x.motivo).startsWith('Video 2:')));
+  await assert.rejects(() => s.registrarToma({ token: f.token, toma: p.tomas[2].id, archivos: [] }), /Falta el video/);
+
   await s.terminar(f.token);
   assert.equal(f.estado, 'completado');
   assert.equal(f.token, '');
@@ -131,6 +161,22 @@ test('reevaluar tomas que quedaron con error', async () => {
   assert.ok(db.Respuestas.length > antes);
   assert.equal(db.Evidencias.find((e) => e.id === 'E-err').error, '');
   await assert.rejects(async () => s.reevaluar(await s.cargar(), f.id), /No hay tomas/);
+});
+
+test('la tarea programada evalúa las tomas que quedaron sin evaluar', async () => {
+  const f = semanal(0);
+  const toma = String(f.tomas).split(',')[3];
+  const hace10 = new Date(Date.now() - 10 * 60000).toISOString();
+  db.Evidencias.push({ id: 'E-colg1', formulario_id: f.id, toma, archivo_id: 'c1', url: 'u', creado_at: hace10 });
+  db.Evidencias.push({ id: 'E-colg2', formulario_id: f.id, toma, archivo_id: 'c2', url: 'u', creado_at: hace10 });
+  // Una recién subida no se toca: la está evaluando el envío de la tablet.
+  db.Evidencias.push({ id: 'E-nueva', formulario_id: f.id, toma: 'T9', archivo_id: 'c3', url: 'u', creado_at: new Date().toISOString() });
+  const r = await s.tick('https://x', new Date());
+  assert.ok(r.acciones.some((a) => a.startsWith('Evaluación IA') && a.includes(toma) && a.includes('OK')));
+  assert.equal(llamadasGemini.at(-1).videos, 2);
+  assert.ok(db.Evidencias.find((e) => e.id === 'E-colg2').evaluado_at);
+  assert.equal(db.Evidencias.find((e) => e.id === 'E-nueva').evaluado_at, undefined);
+  db.Evidencias.splice(db.Evidencias.findIndex((e) => e.id === 'E-nueva'), 1);
 });
 
 test('la tarea programada reintenta sola las tomas con error', async () => {

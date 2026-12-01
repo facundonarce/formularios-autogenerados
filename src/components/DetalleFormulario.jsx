@@ -1,6 +1,6 @@
 // Drawer con el detalle de un formulario: datos, cadena de reenvíos, evidencias y respuestas por toma.
 import { useState } from 'react';
-import { Video, Mic, CheckCircle2, AlertTriangle, Clock, ExternalLink, Sparkles } from 'lucide-react';
+import { Video, Mic, CheckCircle2, AlertTriangle, Clock, ExternalLink, Sparkles, Loader2 } from 'lucide-react';
 import { useDatos } from '../lib/datos.jsx';
 import { Drawer, Card, CardTitle, Badge, Tabla, Guion, LinkCopiable, Boton, Aviso } from './ui.jsx';
 import { fechaHora, pct, colorPct, TONO_ESTADO, nombreEstado } from '../lib/format.js';
@@ -21,7 +21,8 @@ export default function DetalleFormulario({ form, onCerrar }) {
   const { d, data, accion } = useDatos();
   const [reev, setReev] = useState({ cargando: false, msg: null });
   if (!form) return null;
-  const conError = form.evidencias.filter((e) => e.error).length;
+  // Tomas (no videos) con error de la IA o que quedaron sin evaluar más de 3 minutos.
+  const conError = new Set(form.evidencias.filter((e) => e.error || (!e.evaluado_at && Date.now() - Date.parse(e.creado_at || 0) > 3 * 60000)).map((e) => e.toma)).size;
   const puede = ['admin', 'responsable'].includes(data.usuario?.rol);
   async function reevaluar() {
     setReev({ cargando: true, msg: null });
@@ -72,7 +73,7 @@ export default function DetalleFormulario({ form, onCerrar }) {
       {conError > 0 && (
         <Card>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="text-xs text-tx2"><b className="text-mal">{conError} {conError === 1 ? 'toma quedó' : 'tomas quedaron'} sin evaluar</b> por un error de la IA. Los videos están guardados en Drive y se reintentan solos cada 5 minutos (hasta 6 veces), o podés reintentar ahora.</div>
+            <div className="text-xs text-tx2"><b className="text-mal">{conError} {conError === 1 ? 'toma quedó' : 'tomas quedaron'} sin evaluar</b> por un error o una demora de la IA. Los videos están guardados en Drive y se reintentan solos cada 5 minutos (hasta 6 veces), o podés reintentar ahora.</div>
             <Boton variante="primario" icon={Sparkles} cargando={reev.cargando} disabled={!puede} onClick={reevaluar}>Reevaluar con IA</Boton>
           </div>
           {reev.msg && <div className="mt-3"><Aviso tono={reev.msg.tono}>{reev.msg.texto}</Aviso></div>}
@@ -115,20 +116,29 @@ export default function DetalleFormulario({ form, onCerrar }) {
 
       {tomas.map((tid) => {
         const toma = d.tomaPorId[tid] || { nombre: tid };
-        const ev = form.evidencias.find((e) => e.toma === tid);
+        const evs = form.evidencias.filter((e) => e.toma === tid);
+        const ev = evs[0];
+        const segs = evs.reduce((acc, e) => acc + (Number(e.segundos) || 0), 0);
+        const analizando = evs.length > 0 && evs.every((e) => !e.evaluado_at && !e.error);
         const resp = form.respuestas.filter((r) => d.preguntaPorNum[Number(r.pregunta)]?.toma === tid);
         return (
           <Card key={tid}>
             <CardTitle icon={Video} extra={ev ? (
               <span className="flex items-center gap-2 text-[11px] text-muted">
-                <span className="tabular-nums">{ev.segundos}s</span>
+                {evs.length > 1 && <span>{evs.length} videos</span>}
+                <span className="tabular-nums">{segs}s</span>
+                {analizando && <Badge tono="medio"><Loader2 className="w-3 h-3 mr-0.5 girar" />Analizando con IA</Badge>}
                 {ev.codigo_ok && <span className="inline-flex items-center gap-1"><Mic className="w-3 h-3" />Código {ev.codigo_ok === 'SI' ? <CheckCircle2 className="w-3.5 h-3.5 text-ok" /> : <AlertTriangle className="w-3.5 h-3.5 text-mal" />}</span>}
               </span>
             ) : <Badge tono="neutro">Sin evidencia</Badge>}>{tid} · {toma.nombre}</CardTitle>
-            {ev?.url ? (
-              <a href={ev.url} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-2 rounded-xl border border-borde bg-sec h-20 mb-3 text-xs font-semibold text-marca hover:bg-marca-bg">
-                <Video className="w-4 h-4" /> Ver video en Google Drive <ExternalLink className="w-3.5 h-3.5" />
-              </a>
+            {evs.some((e) => e.url) ? (
+              <div className={`grid gap-2 mb-3 ${evs.length > 1 ? 'grid-cols-2 sm:grid-cols-3' : ''}`}>
+                {evs.filter((e) => e.url).map((e, i) => (
+                  <a key={e.id} href={e.url} target="_blank" rel="noreferrer" className={`flex items-center justify-center gap-2 rounded-xl border border-borde bg-sec ${evs.length > 1 ? 'h-14' : 'h-20'} text-xs font-semibold text-marca hover:bg-marca-bg`}>
+                    <Video className="w-4 h-4" /> {evs.length > 1 ? `Video ${i + 1}${e.segundos ? ` · ${e.segundos}s` : ''}` : 'Ver video en Google Drive'} <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                ))}
+              </div>
             ) : ev ? (
               <div className="rounded-xl border border-dashed border-borde bg-sec h-28 mb-3 flex items-center justify-center text-[11px] text-muted">
                 <Video className="w-4 h-4 mr-1.5" /> Video de la toma (en el modo demo no hay archivos)

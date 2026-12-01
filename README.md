@@ -26,6 +26,7 @@ Abre el panel con datos de ejemplo (30 tiendas, 7 semanas). La pantalla de la ta
 api/
   admin.js        GET dataset del panel · POST reenviar, no_realizado, revisar, cruce, programar_ahora
   form.js         GET abrir (token de un solo uso) · GET ?tienda=<clave> (pantalla de espera) · POST toma, terminar, cancelar
+                  (al registrar una toma responde enseguida y la evalúa con IA en segundo plano con waitUntil)
   upload.js       subida del video a Google Drive en partes (sesión reanudable)
   cron.js         tarea programada cada 5 min: programa, envía, recuerda, vence y cierra
   _lib/           sheets, drive, auth (Google), slack, gemini, servicio (reglas de negocio)
@@ -51,9 +52,13 @@ tests/                 node --test (lógica + servicio con Sheet en memoria)
    tienda), los productos de T3, el código de 4 dígitos y el token. La pantalla de espera de la tablet lo detecta
    (consulta cada 60 s), suena y muestra "Empezar ahora". En la etapa 2 se suma el aviso por Slack.
 3. **Tablet:** 15 min para abrir (recordatorio a los 10), 10 min para completar. Solo cámara en vivo, sin galería.
-   Cada video empieza con el código dicho en voz alta. Un intento de regrabación por toma.
-4. **IA:** cada toma se manda a Gemini con sus preguntas. Respuestas con confianza < 70 o con código no escuchado
-   quedan "pendientes" y no suman hasta que alguien las revisa.
+   En cada toma se pueden grabar uno o varios videos (hasta 6), sin duración mínima; se pueden mirar y borrar
+   antes de enviar. Cada video empieza con el código dicho en voz alta. La vista de la cámara respeta la orientación
+   real (vertical u horizontal) y muestra el cuadro completo, igual a lo que se graba.
+4. **IA:** la tablet sube los videos y sigue con la próxima toma sin esperar. Gemini evalúa en segundo plano todos los
+   videos de la toma juntos, con sus preguntas (`waitUntil` de Vercel). Si se corta o falla, la tarea programada la
+   retoma a los 3 minutos y reintenta hasta 6 veces; también está el botón "Reevaluar con IA" del panel.
+   Respuestas con confianza < 70 o con código no escuchado quedan "pendientes" y no suman hasta que alguien las revisa.
 5. **Cancelar:** si entra un cliente, el encargado cancela. Un responsable decide desde **Reenvíos** si reenvía
    (ahora o en la próxima franja), siempre con otras tomas y productos. Máximo 2 reenvíos; si nadie lo reenvía en
    72 h queda *No realizado*.

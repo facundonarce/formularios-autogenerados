@@ -2,7 +2,7 @@
 // temporizador y opción de cancelar si entra un cliente. No permite subir archivos de la galería.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { Camera, Circle, Square, RotateCcw, Send, CheckCircle2, AlertTriangle, Timer, Mic, UserRound, Loader2 } from 'lucide-react';
+import { Camera, Circle, Square, Send, CheckCircle2, AlertTriangle, Timer, Mic, UserRound, Loader2, Plus, Trash2, Video, X } from 'lucide-react';
 import { api } from '../lib/api.js';
 
 function elegirMime() {
@@ -56,7 +56,16 @@ function Reloj({ segundos }) {
 }
 
 /* ---------------- Grabadora de una toma ---------------- */
-function Grabadora({ toma, codigo, onListo, simulada }) {
+// Se pueden grabar varios videos por toma (hasta MAX_CLIPS), sin duración mínima. Todos se envían juntos.
+const MAX_CLIPS = 6;
+
+// Caja del video: respeta la orientación real (vertical u horizontal) y muestra el cuadro completo, sin recortes.
+function estiloCaja(aspecto) {
+  if (aspecto && aspecto < 1) return { height: '62vh' };
+  return { aspectRatio: aspecto || 16 / 9, maxHeight: '62vh' };
+}
+
+function Grabadora({ codigo, onListo, simulada }) {
   const video = useRef(null);
   const stream = useRef(null);
   const rec = useRef(null);
@@ -64,9 +73,14 @@ function Grabadora({ toma, codigo, onListo, simulada }) {
   const inicio = useRef(0);
   const [estado, setEstado] = useState('preparando'); // preparando | lista | grabando | revisar | sin_camara
   const [seg, setSeg] = useState(0);
-  const [resultado, setResultado] = useState(null);
-  const [intentos, setIntentos] = useState(0);
+  const [clips, setClips] = useState([]); // [{ blob, url, segundos, mime }]
+  const [viendo, setViendo] = useState(null); // índice del clip que se está mirando
+  const [aspecto, setAspecto] = useState(null); // cámara en vivo
+  const [aspectoClip, setAspectoClip] = useState(null); // video grabado
+  const [aviso, setAviso] = useState(null);
   const mime = useRef(elegirMime());
+  const clipsRef = useRef(clips);
+  clipsRef.current = clips;
 
   const abrirCamara = useCallback(async () => {
     try {
@@ -83,8 +97,21 @@ function Grabadora({ toma, codigo, onListo, simulada }) {
 
   useEffect(() => {
     abrirCamara();
-    return () => stream.current?.getTracks().forEach((t) => t.stop());
+    return () => {
+      stream.current?.getTracks().forEach((t) => t.stop());
+      clipsRef.current.forEach((c) => c.url && URL.revokeObjectURL(c.url));
+    };
   }, [abrirCamara]);
+
+  // Orientación real de la cámara: cambia si se gira el celular o la tablet.
+  useEffect(() => {
+    const v = video.current;
+    if (!v) return;
+    const medir = () => v.videoWidth && v.videoHeight && setAspecto(v.videoWidth / v.videoHeight);
+    v.addEventListener('loadedmetadata', medir);
+    v.addEventListener('resize', medir);
+    return () => { v.removeEventListener('loadedmetadata', medir); v.removeEventListener('resize', medir); };
+  }, []);
 
   useEffect(() => {
     if (estado !== 'grabando') return;
@@ -92,7 +119,14 @@ function Grabadora({ toma, codigo, onListo, simulada }) {
     return () => clearInterval(id);
   }, [estado]);
 
+  function volverACamara() {
+    setViendo(null);
+    setEstado('lista');
+    if (video.current && stream.current) video.current.play().catch(() => {});
+  }
+
   function empezar() {
+    setAviso(null);
     partes.current = [];
     inicio.current = Date.now();
     setSeg(0);
@@ -102,7 +136,11 @@ function Grabadora({ toma, codigo, onListo, simulada }) {
       r.onstop = () => {
         const tipo = r.mimeType || mime.current || 'video/webm';
         const blob = new Blob(partes.current, { type: tipo });
-        setResultado({ blob, url: URL.createObjectURL(blob), segundos: Math.round((Date.now() - inicio.current) / 1000), mime: tipo });
+        if (!blob.size) { setAviso('El video quedó vacío. Volvé a grabarlo.'); volverACamara(); return; }
+        const clip = { blob, url: URL.createObjectURL(blob), segundos: Math.max(1, Math.round((Date.now() - inicio.current) / 1000)), mime: tipo };
+        setViendo(clipsRef.current.length);
+        setClips((cs) => [...cs, clip]);
+        setAspectoClip(null);
         setEstado('revisar');
       };
       r.start(1000);
@@ -112,18 +150,26 @@ function Grabadora({ toma, codigo, onListo, simulada }) {
   }
 
   function detener() {
-    if (rec.current && rec.current.state !== 'inactive') rec.current.stop();
-    else { setResultado({ blob: null, url: null, segundos: seg, mime: 'video/webm' }); setEstado('revisar'); }
+    if (rec.current && rec.current.state !== 'inactive') { rec.current.stop(); return; }
+    // Demo sin cámara: clip simulado.
+    setViendo(clipsRef.current.length);
+    setClips((cs) => [...cs, { blob: new Blob([]), url: null, segundos: Math.max(1, seg), mime: 'video/webm' }]);
+    setEstado('revisar');
   }
 
-  function regrabar() {
-    setIntentos((n) => n + 1);
-    setResultado(null);
-    setEstado('lista');
-    if (video.current && stream.current) { video.current.srcObject = stream.current; video.current.play().catch(() => {}); }
+  function borrar(i) {
+    setClips((cs) => {
+      if (cs[i]?.url) URL.revokeObjectURL(cs[i].url);
+      return cs.filter((_, j) => j !== i);
+    });
+    volverACamara();
   }
 
-  const minimo = toma.segundos_min || 10;
+  function mirar(i) {
+    setViendo(i);
+    setAspectoClip(null);
+    setEstado('revisar');
+  }
 
   if (estado === 'sin_camara') {
     return (
@@ -135,14 +181,21 @@ function Grabadora({ toma, codigo, onListo, simulada }) {
     );
   }
 
+  const clip = estado === 'revisar' && viendo != null ? clips[viendo] : null;
+  const lleno = clips.length >= MAX_CLIPS;
+  const total = clips.reduce((s, c) => s + c.segundos, 0);
+
   return (
     <div className="space-y-3">
-      <div className="relative rounded-2xl overflow-hidden bg-tx aspect-video">
-        {estado === 'revisar' && resultado?.url
-          ? <video src={resultado.url} controls playsInline className="w-full h-full object-contain" />
-          : <video ref={video} playsInline muted className="w-full h-full object-cover" />}
-        {simulada && !stream.current && estado !== 'revisar' && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center text-white/70 text-sm gap-2"><Camera className="w-8 h-8" />Cámara simulada (demo)</div>
+      <div className="relative mx-auto w-full rounded-2xl overflow-hidden bg-tx flex items-center justify-center" style={estiloCaja(clip ? aspectoClip : aspecto)}>
+        {/* La cámara queda siempre montada (oculta al mirar un video) para no perder la imagen al volver. */}
+        <video ref={video} playsInline muted className={`w-full h-full object-contain ${clip ? 'hidden' : ''}`} />
+        {clip?.url && (
+          <video key={clip.url} src={clip.url} controls playsInline className="w-full h-full object-contain"
+            onLoadedMetadata={(e) => e.currentTarget.videoWidth && setAspectoClip(e.currentTarget.videoWidth / e.currentTarget.videoHeight)} />
+        )}
+        {simulada && !stream.current && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center text-white/70 text-sm gap-2"><Camera className="w-8 h-8" />{clip ? `Video ${viendo + 1} (demo)` : 'Cámara simulada (demo)'}</div>
         )}
         {estado === 'grabando' && (
           <>
@@ -156,20 +209,39 @@ function Grabadora({ toma, codigo, onListo, simulada }) {
             )}
           </>
         )}
+        {clip && <div className="absolute top-3 left-3 bg-tx/70 text-white rounded-lg px-2.5 py-1 text-xs font-bold">Video {viendo + 1} · {clip.segundos}s</div>}
         {estado === 'preparando' && <div className="absolute inset-0 flex items-center justify-center"><Loader2 className="w-8 h-8 text-white girar" /></div>}
       </div>
 
-      {estado === 'lista' && <BotonGrande icon={Circle} onClick={empezar}>Grabar</BotonGrande>}
-      {estado === 'grabando' && (
-        <BotonGrande variante={seg >= minimo ? 'primario' : 'secundario'} icon={Square} disabled={seg < minimo} onClick={detener}>
-          {seg < minimo ? `Seguí grabando (${minimo - seg}s)` : 'Terminar toma'}
+      {aviso && <div className="rounded-xl bg-medio-bg border border-medio/30 px-3 py-2 text-sm text-tx2">{aviso}</div>}
+
+      {clips.length > 0 && estado !== 'grabando' && (
+        <div className="flex flex-wrap gap-2">
+          {clips.map((c, i) => (
+            <span key={c.url || i} className={`inline-flex items-center rounded-xl border text-sm ${viendo === i && clip ? 'border-marca bg-marca-bg text-marca' : 'border-borde bg-white text-tx'}`}>
+              <button className="inline-flex items-center gap-1.5 pl-3 pr-1.5 py-1.5 font-semibold" onClick={() => mirar(i)}><Video className="w-4 h-4" />Video {i + 1} · {c.segundos}s</button>
+              <button className="px-2 py-1.5 text-muted hover:text-mal" aria-label={`Borrar video ${i + 1}`} onClick={() => borrar(i)}><X className="w-4 h-4" /></button>
+            </span>
+          ))}
+        </div>
+      )}
+
+      {estado === 'lista' && (
+        <BotonGrande variante={clips.length ? 'secundario' : 'primario'} icon={clips.length ? Plus : Circle} disabled={lleno} onClick={empezar}>
+          {lleno ? `Máximo ${MAX_CLIPS} videos` : clips.length ? 'Grabar otro video' : 'Grabar'}
         </BotonGrande>
       )}
+      {estado === 'grabando' && <BotonGrande icon={Square} onClick={detener}>Terminar video</BotonGrande>}
       {estado === 'revisar' && (
         <div className="grid grid-cols-2 gap-3">
-          <BotonGrande variante="secundario" icon={RotateCcw} disabled={intentos >= 1} onClick={regrabar}>{intentos >= 1 ? 'Sin más intentos' : 'Volver a grabar'}</BotonGrande>
-          <BotonGrande icon={Send} onClick={() => onListo(resultado)}>Enviar toma</BotonGrande>
+          <BotonGrande variante="secundario" icon={Trash2} onClick={() => borrar(viendo)}>Borrar este video</BotonGrande>
+          <BotonGrande variante="secundario" icon={lleno ? Camera : Plus} onClick={volverACamara}>{lleno ? 'Volver a la cámara' : 'Grabar otro video'}</BotonGrande>
         </div>
+      )}
+      {clips.length > 0 && ['lista', 'revisar'].includes(estado) && (
+        <BotonGrande icon={Send} onClick={() => onListo(clips)}>
+          Enviar toma ({clips.length} {clips.length === 1 ? 'video' : 'videos'} · {total}s)
+        </BotonGrande>
       )}
     </div>
   );
@@ -208,14 +280,14 @@ export default function Tablet() {
     if (resto === 0 && form && !['fin', 'cancelado'].includes(paso)) finalizar();
   }, [resto, form, paso, finalizar]);
 
-  async function enviarToma(res) {
+  // Sube los videos y sigue enseguida: la IA los analiza después, en el servidor.
+  async function enviarToma(clips) {
     const toma = form.tomas[indice];
     setPaso('enviando');
     setAviso(null);
     setProgreso(0);
     try {
-      const r = await api.enviarToma({ token, toma: toma.id, blob: res.blob, segundos: res.segundos, mime: res.mime, onProgreso: setProgreso });
-      if (r.codigo_ok === 'NO') setAviso('No se escuchó bien el código en el video. La toma igual se guardó.');
+      await api.enviarToma({ token, toma: toma.id, clips, onProgreso: setProgreso });
     } catch (e) {
       setAviso(`No se pudo enviar la toma: ${e.message}`);
     }
@@ -270,7 +342,7 @@ export default function Tablet() {
       {paso === 'inicio' && (
         <div className="space-y-4">
           <div className="bg-white rounded-2xl border border-borde p-5 space-y-3">
-            <p className="text-base text-tx">Vas a grabar <b>{form.tomas.length} videos cortos</b>. Tenés <b>10 minutos</b> para terminar y no se puede volver a abrir más tarde.</p>
+            <p className="text-base text-tx">Vas a grabar <b>{form.tomas.length} tomas</b>. En cada una podés grabar uno o varios videos. Tenés <b>{form.minutos || 10} minutos</b> para terminar y no se puede volver a abrir más tarde.</p>
             <ul className="text-sm text-tx2 space-y-1.5">
               {form.tomas.map((t, i) => <li key={t.id} className="flex gap-2"><span className="w-5 h-5 rounded-full bg-marca-bg text-marca text-[11px] font-bold flex items-center justify-center shrink-0">{i + 1}</span>{t.nombre}</li>)}
             </ul>
@@ -297,19 +369,19 @@ export default function Tablet() {
                 {form.productos.map((p, i) => <li key={p} className="text-sm text-tx bg-sec rounded-xl px-3 py-2"><b className="text-marca mr-1.5">{i + 1}.</b>{p}</li>)}
               </ol>
             )}
-            <p className="text-[11px] text-muted mt-3">Mínimo {toma.segundos_min} segundos, sin cortar. Código: <b className="tabular-nums text-tx">{form.codigo}</b></p>
+            <p className="text-[11px] text-muted mt-3">Podés grabar uno o varios videos. Al empezar cada uno, decí el código: <b className="tabular-nums text-tx">{form.codigo}</b></p>
           </div>
           {aviso && <div className="rounded-xl bg-medio-bg border border-medio/30 px-3 py-2 text-sm text-tx2">{aviso}</div>}
           {paso === 'enviando'
             ? (
               <div className="bg-white rounded-2xl border border-borde p-8 flex flex-col items-center gap-3 text-sm text-tx2">
                 <Loader2 className="w-8 h-8 text-marca girar" />
-                {progreso < 100 ? `Subiendo el video… ${progreso}%` : 'Analizando la toma…'}
+                {progreso < 100 ? `Subiendo ${progreso}%…` : 'Guardando la toma…'}
                 <div className="w-full max-w-xs h-2 rounded-full bg-sec overflow-hidden"><div className="h-full bg-marca transition-all" style={{ width: `${progreso}%` }} /></div>
                 <span className="text-[11px] text-muted">No cierres esta pantalla.</span>
               </div>
             )
-            : <Grabadora key={toma.id} toma={toma} codigo={form.codigo} onListo={enviarToma} simulada={token === 'demo'} />}
+            : <Grabadora key={toma.id} codigo={form.codigo} onListo={enviarToma} simulada={token === 'demo'} />}
         </div>
       )}
 

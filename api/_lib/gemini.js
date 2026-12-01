@@ -11,7 +11,7 @@ function opcionesDe(p) {
   return p.tipo_respuesta === 'escala' ? ['Buena', 'Regular', 'Mala', 'No se puede relevar'] : ['Si', 'No', 'No se puede relevar'];
 }
 
-export function armarPrompt({ toma, preguntas, productos, codigo, tienda }) {
+export function armarPrompt({ toma, preguntas, productos, codigo, tienda, cantidad = 1 }) {
   const lista = preguntas.map((p) => {
     const esperada = p.tipo_respuesta === 'escala' ? 'Buena' : (p.positivo === 'SI' ? 'Si' : 'No');
     return `- [${p.num}] ${p.texto}\n  Opciones: ${opcionesDe(p).join(' / ')}. Respuesta esperada si todo está bien: ${esperada}.\n  Ejemplo de incidencia: "${p.texto_incidencia}"`;
@@ -20,11 +20,11 @@ export function armarPrompt({ toma, preguntas, productos, codigo, tienda }) {
 
 Toma: ${toma.nombre}. Instrucción que recibió el encargado: "${toma.instruccion}"
 ${productos?.length && toma.id === 'T3' ? `Productos que debía mostrar: ${productos.join('; ')}.` : ''}
-
-1) Al comienzo del video el encargado debe decir en voz alta el código ${codigo}. Indicá qué código escuchaste.
-2) Respondé cada pregunta SOLO con lo que se ve o escucha en el video. Si algo no se llega a ver con claridad, respondé "No se puede relevar". No supongas.
+${cantidad > 1 ? `Recibís ${cantidad} videos de esta misma toma, en el orden en que se grabaron (video 1, video 2, ...). Evaluá la toma considerando todos juntos.\n` : ''}
+1) Al comienzo ${cantidad > 1 ? 'de cada video' : 'del video'} el encargado debe decir en voz alta el código ${codigo}. Indicá qué código escuchaste.
+2) Respondé cada pregunta SOLO con lo que se ve o escucha en ${cantidad > 1 ? 'los videos' : 'el video'}. Si algo no se llega a ver con claridad, respondé "No se puede relevar". No supongas.
 3) Sé estricto como un auditor externo: polvo visible, productos mal plegados, cintos sueltos, cajas abolladas o cosas fuera de lugar son incidencias.
-4) confianza: 0 a 100. motivo: una frase corta y concreta. segundo: segundo del video donde se ve (o -1).
+4) confianza: 0 a 100. motivo: una frase corta y concreta. segundo: segundo del video donde se ve (o -1).${cantidad > 1 ? ' video: número del video donde se ve (1 a ' + cantidad + ').' : ''}
 
 Preguntas:
 ${lista}`;
@@ -44,6 +44,7 @@ const SCHEMA = {
           confianza: { type: 'INTEGER' },
           motivo: { type: 'STRING' },
           segundo: { type: 'NUMBER' },
+          video: { type: 'INTEGER' },
         },
         required: ['pregunta', 'respuesta', 'confianza', 'motivo'],
       },
@@ -80,16 +81,24 @@ async function subirArchivo(bytes, mime, key) {
   return { file_data: { mime_type: mime, file_uri: file.uri } };
 }
 
-export async function evaluarToma({ bytes, mime, toma, preguntas, productos, codigo, tienda }) {
+// videos: [{ bytes, mime }] con todos los clips de la toma, en orden. (Acepta también { bytes, mime } sueltos.)
+export async function evaluarToma({ videos, bytes, mime, toma, preguntas, productos, codigo, tienda }) {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error('Falta GEMINI_API_KEY');
-  const tipo = (mime || 'video/webm').split(';')[0];
-  const media = bytes.byteLength <= INLINE_MAX
-    ? { inline_data: { mime_type: tipo, data: Buffer.from(bytes).toString('base64') } }
-    : await subirArchivo(bytes, tipo, key);
+  const lista = videos?.length ? videos : [{ bytes, mime }];
+  // Si todos juntos entran en el límite van en la misma request; si no, cada video se sube aparte a Gemini.
+  const total = lista.reduce((s, v) => s + v.bytes.byteLength, 0);
+  const partes = [];
+  for (const [i, v] of lista.entries()) {
+    const tipo = (v.mime || 'video/webm').split(';')[0];
+    if (lista.length > 1) partes.push({ text: `Video ${i + 1}:` });
+    partes.push(total <= INLINE_MAX
+      ? { inline_data: { mime_type: tipo, data: Buffer.from(v.bytes).toString('base64') } }
+      : await subirArchivo(v.bytes, tipo, key));
+  }
 
   const body = JSON.stringify({
-    contents: [{ role: 'user', parts: [media, { text: armarPrompt({ toma, preguntas, productos, codigo, tienda }) }] }],
+    contents: [{ role: 'user', parts: [...partes, { text: armarPrompt({ toma, preguntas, productos, codigo, tienda, cantidad: lista.length }) }] }],
     generationConfig: { temperature: 0.1, responseMimeType: 'application/json', responseSchema: SCHEMA },
   });
   // Reintentos: hasta 3 intentos por modelo con espera creciente si Gemini está saturado.

@@ -203,7 +203,7 @@ export async function tick(baseUrl, ahora = new Date()) {
     }
   }
   await actualizarFilas('Formularios', cambios);
-  log.push(...await reintentarPendientes(ctx));
+  log.push(...await reintentarPendientes(ctx, ahora.getTime()));
   return { ok: true, programados: nuevos.length, acciones: log };
 }
 
@@ -226,6 +226,7 @@ function payloadTablet(ctx, f) {
     tipo: f.tipo,
     codigo: f.codigo,
     limite: iso(limite),
+    minutos: Number(ctx.config.ventana_completar_min),
     productos: parseJson(f.productos, []),
     tomas: ids.map((id) => {
       const t = ctx.tomas.find((x) => x.id === id) || { id, nombre: id, instruccion: '' };
@@ -276,93 +277,126 @@ export function validarSubida(ctx, token) {
   return f;
 }
 
-export async function registrarToma({ token, toma, archivo, segundos, mime }) {
-  const ctx = await cargar();
+// Registra los videos de una toma (uno o varios clips ya subidos a Drive) SIN evaluarlos:
+// la tablet sigue enseguida y la IA corre después (evaluarTomaPendiente, o la tarea programada como respaldo).
+export async function registrarToma({ token, toma, archivos, archivo, segundos }) {
+  const ctx = await cargar(['Config', 'Tiendas', 'Tomas', 'Formularios', 'Evidencias']);
   const f = validarSubida(ctx, token);
-  const tienda = tiendaDe(ctx, f.tienda_id);
   const tomaDef = ctx.tomas.find((t) => t.id === toma);
   if (!tomaDef || !String(f.tomas).split(',').includes(toma)) throw error(400, 'Toma inválida');
   if (ctx.evidencias.some((e) => e.formulario_id === f.id && e.toma === toma)) throw error(409, 'Esta toma ya se cargó');
 
-  if (!archivo?.id) throw error(400, 'Falta el video');
-  const ev = { id: nuevoId('E'), formulario_id: f.id, toma, archivo_id: archivo.id, url: archivo.link, segundos, creado_at: iso(new Date()) };
-  const preguntas = ctx.preguntas.filter((p) => p.toma === toma && aplicaATienda(p, tienda.tipo));
-  let resultado;
-  try {
-    const video = await descargar(archivo.id);
-    resultado = await evaluarToma({ bytes: video.bytes, mime: mime || video.mime, toma: tomaDef, preguntas, productos: parseJson(f.productos, []), codigo: f.codigo, tienda });
-    ev.codigo_ok = String(resultado.codigo_escuchado || '').replace(/\D/g, '') === String(f.codigo) ? 'SI' : 'NO';
-    ev.evaluado_at = iso(new Date());
-  } catch (e) {
-    ev.error = e.message;
-  }
-  await agregarFilas('Evidencias', [ev]);
-  if (resultado) {
-    const umbral = Number(ctx.config.umbral_confianza);
-    await agregarFilas('Respuestas', resultado.respuestas.map((r) => ({
-      id: nuevoId('R'), formulario_id: f.id, tienda_id: tienda.id, fecha: iso(new Date()),
-      pregunta: r.pregunta, respuesta: r.respuesta, confianza: r.confianza, motivo: r.motivo, segundo: r.segundo ?? -1,
-      // Si el código no coincide, todo va a revisión.
-      revision: Number(r.confianza) < umbral || ev.codigo_ok === 'NO' ? 'pendiente' : 'ok',
-    })));
-  }
-  return { ok: true, evaluada: !!resultado, codigo_ok: ev.codigo_ok || null };
+  const clips = (Array.isArray(archivos) && archivos.length ? archivos : archivo ? [{ ...archivo, segundos }] : [])
+    .filter((a) => a?.id);
+  if (!clips.length) throw error(400, 'Falta el video');
+  if (clips.length > MAX_CLIPS) throw error(400, `Máximo ${MAX_CLIPS} videos por toma`);
+  const ahora = iso(new Date());
+  const evs = clips.map((a) => ({
+    id: nuevoId('E'), formulario_id: f.id, toma, archivo_id: a.id, url: a.link || '', segundos: Number(a.segundos) || '', creado_at: ahora,
+  }));
+  await agregarFilas('Evidencias', evs);
+  return { ok: true, formulario_id: f.id, toma, videos: evs.length, evaluacion: 'pendiente' };
 }
 
-// Evalúa (o reevalúa) una evidencia ya guardada en Drive y carga sus respuestas.
-// Si falla, deja el error con el número de intento: "[2] Gemini: ...".
-const intentosDe = (ev) => Number((String(ev.error || '').match(/^\[(\d+)\]/) || [])[1] || 1);
+export const MAX_CLIPS = 6;
 
-async function evaluarEvidencia(ctx, f, ev) {
+/* ---------------- Evaluación con IA (en segundo plano) ---------------- */
+
+// Intento guardado en el error: "[2] Gemini: ...".
+const intentosDe = (ev) => Number((String(ev.error || '').match(/^\[(\d+)\]/) || [])[1] || 1);
+// Una evidencia sin evaluar y sin error: la está evaluando el envío de la tablet o quedó colgada.
+const sinEvaluar = (e) => !e.evaluado_at && !e.error;
+// Pasado este tiempo, una toma sin evaluar se considera colgada y la retoma la tarea programada o el panel.
+const ESPERA_SEGUNDO_PLANO_MS = 3 * 60000;
+const colgada = (e, ahora = Date.now()) => sinEvaluar(e) && ahora - Date.parse(e.creado_at || 0) >= ESPERA_SEGUNDO_PLANO_MS;
+
+// Grupos { formulario_id, toma, evs } con todos los clips de cada toma, en orden de carga.
+function agrupar(evidencias) {
+  const g = new Map();
+  for (const e of evidencias) {
+    if (!e.archivo_id) continue;
+    const k = `${e.formulario_id}|${e.toma}`;
+    if (!g.has(k)) g.set(k, { formulario_id: e.formulario_id, toma: e.toma, evs: [] });
+    g.get(k).evs.push(e);
+  }
+  return [...g.values()];
+}
+
+// Evalúa (o reevalúa) todos los videos de una toma juntos y carga sus respuestas.
+// Si falla, deja el error con el número de intento en cada clip de la toma.
+async function evaluarGrupo(ctx, f, evs) {
   const tienda = tiendaDe(ctx, f.tienda_id);
-  const tomaDef = ctx.tomas.find((t) => t.id === ev.toma);
-  const preguntas = ctx.preguntas.filter((p) => p.toma === ev.toma && aplicaATienda(p, tienda.tipo));
+  const toma = evs[0].toma;
+  const tomaDef = ctx.tomas.find((t) => t.id === toma) || { id: toma, nombre: toma, instruccion: '' };
+  const preguntas = ctx.preguntas.filter((p) => p.toma === toma && aplicaATienda(p, tienda.tipo));
   const umbral = Number(ctx.config.umbral_confianza);
   try {
-    const video = await descargar(ev.archivo_id);
-    const r = await evaluarToma({ bytes: video.bytes, mime: video.mime, toma: tomaDef, preguntas, productos: parseJson(f.productos, []), codigo: f.codigo, tienda });
+    const videos = [];
+    for (const ev of evs) videos.push(await descargar(ev.archivo_id));
+    const r = await evaluarToma({ videos, toma: tomaDef, preguntas, productos: parseJson(f.productos, []), codigo: f.codigo, tienda });
     const codigoOk = String(r.codigo_escuchado || '').replace(/\D/g, '') === String(f.codigo) ? 'SI' : 'NO';
     await agregarFilas('Respuestas', r.respuestas.map((x) => ({
-      id: nuevoId('R'), formulario_id: f.id, tienda_id: tienda.id, fecha: ev.creado_at || iso(new Date()),
-      pregunta: x.pregunta, respuesta: x.respuesta, confianza: x.confianza, motivo: x.motivo, segundo: x.segundo ?? -1,
+      id: nuevoId('R'), formulario_id: f.id, tienda_id: tienda.id, fecha: evs[0].creado_at || iso(new Date()),
+      pregunta: x.pregunta, respuesta: x.respuesta, confianza: x.confianza,
+      motivo: evs.length > 1 && Number(x.video) > 0 ? `Video ${x.video}: ${x.motivo}` : x.motivo,
+      segundo: x.segundo ?? -1,
+      // Si el código no coincide, todo va a revisión.
       revision: Number(x.confianza) < umbral || codigoOk === 'NO' ? 'pendiente' : 'ok',
     })));
-    await actualizarFilas('Evidencias', [{ _row: ev._row, error: '', codigo_ok: codigoOk, evaluado_at: iso(new Date()) }]);
+    const cuando = iso(new Date());
+    await actualizarFilas('Evidencias', evs.map((ev) => ({ _row: ev._row, error: '', codigo_ok: codigoOk, evaluado_at: cuando })));
     return { ok: true };
   } catch (e) {
     const msg = String(e.message).replace(/^\[\d+\]\s*/, '');
-    await actualizarFilas('Evidencias', [{ _row: ev._row, error: `[${intentosDe(ev) + 1}] ${msg}` }]);
+    const n = Math.max(...evs.map((ev) => (ev.error ? intentosDe(ev) + 1 : 1)));
+    await actualizarFilas('Evidencias', evs.map((ev) => ({ _row: ev._row, error: `[${n}] ${msg}` })));
     return { ok: false, error: msg };
   }
 }
 
-// Vuelve a evaluar con IA las tomas de un formulario que quedaron con error (botón del panel).
+// Se llama justo después de registrar una toma, en segundo plano (la tablet no espera).
+export async function evaluarTomaPendiente(formId, toma) {
+  const ctx = await cargar();
+  const f = ctx.formularios.find((x) => x.id === formId);
+  if (!f) return { ok: false, error: 'Formulario no encontrado' };
+  const evs = ctx.evidencias.filter((e) => e.formulario_id === formId && e.toma === toma && e.archivo_id);
+  if (!evs.length || !evs.some(sinEvaluar)) return { ok: true, omitida: true };
+  return evaluarGrupo(ctx, f, evs);
+}
+
+// Vuelve a evaluar con IA las tomas de un formulario que quedaron con error o colgadas (botón del panel).
 // Corta a los ~45 s para no pasarse del límite de la función; lo que falte se puede volver a intentar.
 export async function reevaluar(ctx, formId) {
   const f = ctx.formularios.find((x) => x.id === formId);
   if (!f) throw error(404, 'Formulario no encontrado');
-  const pendientes = ctx.evidencias.filter((e) => e.formulario_id === f.id && e.error && e.archivo_id);
-  if (!pendientes.length) throw error(400, 'No hay tomas con error para reevaluar');
+  const grupos = agrupar(ctx.evidencias.filter((e) => e.formulario_id === f.id))
+    .filter((g) => g.evs.some((e) => e.error || colgada(e)));
+  if (!grupos.length) throw error(400, 'No hay tomas con error para reevaluar');
   const inicio = Date.now();
   let ok = 0;
   const errores = [];
-  for (const ev of pendientes) {
-    if (Date.now() - inicio > 45000) { errores.push(`${ev.toma}: quedó para el próximo intento`); continue; }
-    const r = await evaluarEvidencia(ctx, f, ev);
-    if (r.ok) ok += 1; else errores.push(`${ev.toma}: ${r.error}`);
+  for (const g of grupos) {
+    if (Date.now() - inicio > 45000) { errores.push(`${g.toma}: quedó para el próximo intento`); continue; }
+    const r = await evaluarGrupo(ctx, f, g.evs);
+    if (r.ok) ok += 1; else errores.push(`${g.toma}: ${r.error}`);
   }
   return { ok: true, evaluadas: ok, errores };
 }
 
-// Reintento automático desde la tarea programada: hasta 2 tomas con error por corrida, máximo 6 intentos cada una.
-async function reintentarPendientes(ctx) {
-  const evs = ctx.evidencias.filter((e) => e.error && e.archivo_id && intentosDe(e) < 6).slice(0, 2);
+// Respaldo desde la tarea programada: evalúa las tomas que quedaron colgadas y reintenta las que dieron error
+// (máximo 6 intentos cada una). Hasta 3 tomas por corrida y ~40 s, para no pasarse del límite de la función.
+async function reintentarPendientes(ctx, ahora = Date.now()) {
+  const grupos = agrupar(ctx.evidencias).filter((g) => g.evs.some((e) => colgada(e, ahora))
+    || g.evs.some((e) => e.error && intentosDe(e) < 6));
   const log = [];
-  for (const ev of evs) {
-    const f = ctx.formularios.find((x) => x.id === ev.formulario_id);
+  const inicio = Date.now();
+  for (const g of grupos.slice(0, 3)) {
+    if (Date.now() - inicio > 40000) break;
+    const f = ctx.formularios.find((x) => x.id === g.formulario_id);
     if (!f || f.estado === 'anulado') continue;
-    const r = await evaluarEvidencia(ctx, f, ev);
-    log.push(`Reintento IA ${f.id} ${ev.toma}: ${r.ok ? 'OK' : 'falló'}`);
+    const nueva = g.evs.every(sinEvaluar);
+    const r = await evaluarGrupo(ctx, f, g.evs);
+    log.push(`${nueva ? 'Evaluación IA' : 'Reintento IA'} ${f.id} ${g.toma}: ${r.ok ? 'OK' : 'falló'}`);
   }
   return log;
 }

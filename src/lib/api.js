@@ -100,34 +100,43 @@ export const api = {
     }
     return pedir(`/api/form?token=${encodeURIComponent(token)}`);
   },
-  // Sube el video a Google Drive en partes (vía /api/upload) y después pide la evaluación.
-  async enviarToma({ token, toma, blob, segundos, mime, onProgreso }) {
+  // Sube los videos de una toma a Google Drive en partes (vía /api/upload) y después registra la toma.
+  // La evaluación con IA corre en el servidor después de responder: la tablet no la espera.
+  // clips: [{ blob, segundos, mime }]
+  async enviarToma({ token, toma, clips, onProgreso }) {
+    const totalBytes = clips.reduce((s, c) => s + (c.blob?.size || 0), 0) || 1;
     if (DEMO) {
       for (let p = 0; p <= 100; p += 25) { onProgreso?.(p); await espera(250); }
-      await espera(800);
-      return { ok: true, evaluada: true, codigo_ok: 'SI' };
+      return { ok: true, videos: clips.length, evaluacion: 'pendiente' };
     }
-    const tipo = (mime || blob.type || 'video/webm').split(';')[0];
-    const { ticket, parte } = await pedir('/api/upload', { method: 'POST', body: JSON.stringify({ accion: 'iniciar', token, toma, mime: tipo, size: blob.size }) });
-    let archivo = null;
-    for (let inicio = 0; inicio < blob.size; inicio += parte) {
-      const trozo = blob.slice(inicio, Math.min(inicio + parte, blob.size));
-      const datos = await aBase64(trozo);
-      let r;
-      for (let intento = 0; ; intento++) {
-        try {
-          r = await pedir('/api/upload', { method: 'POST', body: JSON.stringify({ accion: 'parte', ticket, inicio, total: blob.size, datos }) });
-          break;
-        } catch (e) {
-          if (intento >= 2) throw e;
-          await espera(1500 * (intento + 1));
+    let subidos = 0;
+    const archivos = [];
+    for (const [i, c] of clips.entries()) {
+      const tipo = (c.mime || c.blob.type || 'video/webm').split(';')[0];
+      const { ticket, parte } = await pedir('/api/upload', { method: 'POST', body: JSON.stringify({ accion: 'iniciar', token, toma, clip: clips.length > 1 ? i + 1 : 0, mime: tipo, size: c.blob.size }) });
+      let archivo = null;
+      for (let inicio = 0; inicio < c.blob.size; inicio += parte) {
+        const trozo = c.blob.slice(inicio, Math.min(inicio + parte, c.blob.size));
+        const datos = await aBase64(trozo);
+        let r;
+        for (let intento = 0; ; intento++) {
+          try {
+            r = await pedir('/api/upload', { method: 'POST', body: JSON.stringify({ accion: 'parte', ticket, inicio, total: c.blob.size, datos }) });
+            break;
+          } catch (e) {
+            if (intento >= 2) throw e;
+            await espera(1500 * (intento + 1));
+          }
         }
+        subidos += trozo.size;
+        onProgreso?.(Math.min(100, Math.round((subidos / totalBytes) * 100)));
+        if (r.completo) archivo = r.archivo;
       }
-      onProgreso?.(Math.round(((inicio + trozo.size) / blob.size) * 100));
-      if (r.completo) archivo = r.archivo;
+      if (!archivo) throw new Error(`El video ${i + 1} no terminó de subirse`);
+      archivos.push({ ...archivo, segundos: c.segundos });
     }
-    if (!archivo) throw new Error('El video no terminó de subirse');
-    return pedir('/api/form', { method: 'POST', body: JSON.stringify({ token, accion: 'toma', toma, archivo, segundos, mime: tipo }) });
+    const mime = (clips[0].mime || 'video/webm').split(';')[0];
+    return pedir('/api/form', { method: 'POST', body: JSON.stringify({ token, accion: 'toma', toma, archivos, mime }) });
   },
   // Pantalla de espera de la tablet de una tienda.
   async pendiente(clave) {

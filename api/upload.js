@@ -1,5 +1,5 @@
 // Subida de videos a Google Drive en partes.
-//   POST /api/upload { accion: 'iniciar', token, toma, mime, size }  → { ticket, parte }
+//   POST /api/upload { accion: 'iniciar', token, toma, clip, mime, size }  → { ticket, parte }
 //   POST /api/upload { accion: 'parte', ticket, inicio, total, datos (base64) } → { completo, archivo? }
 import { json, bodyDe, manejar, error } from './_lib/http.js';
 import { cargar, validarSubida } from './_lib/servicio.js';
@@ -17,7 +17,8 @@ export default manejar(async (req, res) => {
     const mime = String(b.mime || 'video/webm').split(';')[0];
     const ext = mime.includes('mp4') ? 'mp4' : 'webm';
     const fecha = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
-    const sesion = await iniciarSubida({ nombre: `${fecha}_${f.tienda_id}_${f.id}_${b.toma}.${ext}`, mime, size: b.size });
+    const clip = Number(b.clip) > 0 ? `_v${Number(b.clip)}` : '';
+    const sesion = await iniciarSubida({ nombre: `${fecha}_${f.tienda_id}_${f.id}_${b.toma}${clip}.${ext}`, mime, size: b.size });
     const ticket = firmar({ sesion, formulario: f.id, toma: b.toma, total: b.size, exp: Date.now() + 30 * 60000 });
     return json(res, 200, { ticket, parte: PARTE_BYTES });
   }
