@@ -105,18 +105,7 @@ function dibujar(doc, d) {
     doc.fillColor(C.tx).font('Helvetica-Bold').fontSize(12).text(`${t.id} · ${t.nombre}`, X, yT, { width: W * 0.6 });
     doc.fillColor(t.estadoColor === 'mal' ? C.mal : C.muted).font('Helvetica').fontSize(8.5).text(t.resumen, X, yT + 2, { width: W, align: 'right' });
     doc.y = Math.max(doc.y, yT + 18);
-    if (t.videos?.length) {
-      doc.fillColor(C.muted).font('Helvetica-Bold').fontSize(8).text('VER VIDEOS:  ', X, doc.y, { continued: true });
-      t.videos.forEach((v, i) => {
-        doc.fillColor(C.marca).font('Helvetica-Bold').fontSize(9)
-          .text(v.texto, { link: v.url, underline: true, continued: true });
-        doc.fillColor(C.muted).font('Helvetica').text(i < t.videos.length - 1 ? '   ·   ' : '', { link: null, underline: false, continued: i < t.videos.length - 1 });
-      });
-      if (t.videos.some((v) => v.publico === false && d.compartirIntentado)) {
-        doc.fillColor(C.muted).font('Helvetica').fontSize(7.5).text('Algunos videos no se pudieron hacer públicos: se ven solo con acceso a la unidad de Drive.', X, doc.y + 1, { width: W });
-      }
-      doc.y += 6;
-    }
+    if (t.videos?.length) botonesVideo(doc, t.videos, X, W, d.compartirIntentado);
     if (!t.filas.length) {
       doc.fillColor(C.muted).font('Helvetica').fontSize(9).text(t.vacio, X, doc.y + 2, { width: W });
       doc.y += 10;
@@ -140,6 +129,38 @@ function dibujar(doc, d) {
     doc.text(`Página ${i + 1} de ${rango.count}`, X, yPie, { width: W, align: 'right', lineBreak: false });
     doc.page.margins.bottom = margen;
   }
+}
+
+// Videos de la toma como botones: recuadro naranja con ícono de play; todo el recuadro es un link a Drive.
+function botonesVideo(doc, videos, X, W, compartirIntentado) {
+  const alto = 24;
+  const gap = 8;
+  doc.font('Helvetica-Bold').fontSize(9);
+  const botones = videos.map((v) => {
+    const texto = `Ver ${v.texto.replace(/^Video (\d+) \((\d+)s\)$/, 'video $1 · $2s').replace(/^Video (\d+)$/, 'video $1')}`;
+    return { ...v, texto, ancho: doc.widthOfString(texto) + 40 };
+  });
+  let x = X;
+  let y = doc.y + 4;
+  if (y + alto + 16 > doc.page.height - doc.page.margins.bottom) { doc.addPage(); y = doc.y; }
+  for (const b of botones) {
+    if (x + b.ancho > X + W) { x = X; y += alto + gap; }
+    doc.roundedRect(x, y, b.ancho, alto, 6).fill(C.marca);
+    // Triángulo de play dentro de un círculo blanco
+    const cx = x + 14;
+    const cy = y + alto / 2;
+    doc.circle(cx, cy, 7).fill('#FFFFFF');
+    doc.polygon([cx - 2.2, cy - 3.6], [cx - 2.2, cy + 3.6], [cx + 3.8, cy]).fill(C.marca);
+    doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(9).text(b.texto, x + 27, y + 8, { lineBreak: false });
+    doc.link(x, y, b.ancho, alto, b.url);
+    x += b.ancho + gap;
+  }
+  y += alto + 4;
+  const aviso = videos.some((v) => v.publico === false) && compartirIntentado
+    ? 'Tocá un botón para abrir el video en Google Drive. Algunos videos no se pudieron hacer públicos: se ven solo con acceso a la unidad de Drive.'
+    : 'Tocá un botón para abrir el video en Google Drive.';
+  doc.fillColor(C.muted).font('Helvetica').fontSize(7.5).text(aviso, X, y, { width: W });
+  doc.y += 8;
 }
 
 function encabezado(doc, cols, X, W) {
