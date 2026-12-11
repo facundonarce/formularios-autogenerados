@@ -652,6 +652,21 @@ export async function enviarReporteSiCorresponde(formId, { ctx: ctxDado } = {}) 
   }
 }
 
+// Desde el panel: manda (o vuelve a mandar) el PDF de un formulario completado, aunque sea anterior al DNI y la selfie.
+export async function enviarReporteManual(ctx, formId, usuario) {
+  const f = ctx.formularios.find((x) => x.id === formId);
+  if (!f) throw error(404, 'Formulario no encontrado');
+  if (f.estado !== 'completado') throw error(400, 'Solo se mandan reportes de formularios completados');
+  const canal = process.env.SLACK_REPORTES_CHANNEL;
+  if (!process.env.SLACK_BOT_TOKEN || !canal) throw error(400, 'Falta configurar SLACK_BOT_TOKEN o SLACK_REPORTES_CHANNEL');
+  const { pdf, nombre, titulo } = await pdfDeFormulario(ctx, formId);
+  const r = await slack.subirArchivo({ canal, nombre, titulo, bytes: pdf, comentario: `*${titulo}*` });
+  if (!r.ok) throw error(502, `Slack no aceptó el archivo: ${r.error}`);
+  await actualizarFilas('Formularios', [{ _row: f._row, reporte_at: iso(new Date()) }]);
+  console.log('Reporte manual', formId, usuario?.email);
+  return { ok: true };
+}
+
 // Respaldo desde la tarea programada: reportes que quedaron sin mandar (o con una marca colgada de más de 10 min).
 async function reportesPendientes(ctx) {
   const log = [];

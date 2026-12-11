@@ -302,3 +302,13 @@ test('la tarea programada reintenta sola las tomas con error', async () => {
   assert.equal(db.Evidencias.find((e) => e.id === 'E-auto').error, '');
   assert.equal(db.Evidencias.find((e) => e.id === 'E-agotada').error, '[6] Gemini: high demand');
 });
+
+test('reporte manual desde el panel, también para formularios anteriores a la selfie', async () => {
+  const antes = archivosSlack.length;
+  await assert.rejects(async () => s.enviarReporteManual(await s.cargar(), 'F-sinid', admin), /completados/);
+  const r = await s.enviarReporteManual(await s.cargar(), 'F-viejo', admin);
+  assert.equal(r.ok, true);
+  assert.equal(archivosSlack.length, antes + 1);
+  assert.equal(archivosSlack.at(-1).canal, 'C-REPORTES');
+  assert.ok(db.Formularios.find((x) => x.id === 'F-viejo').reporte_at);
+});

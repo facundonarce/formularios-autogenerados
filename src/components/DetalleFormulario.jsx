@@ -1,7 +1,7 @@
 // Drawer con el detalle de un formulario: datos, cadena de reenvíos, evidencias y respuestas por toma.
 import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { Video, Mic, CheckCircle2, AlertTriangle, Clock, ExternalLink, Sparkles, Loader2, ImageOff, X, Download } from 'lucide-react';
+import { Video, Mic, CheckCircle2, AlertTriangle, Clock, ExternalLink, Sparkles, Loader2, ImageOff, X, Download, Send } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useDatos } from '../lib/datos.jsx';
 import { Drawer, Card, CardTitle, Badge, Tabla, Guion, LinkCopiable, Boton, Aviso } from './ui.jsx';
@@ -58,7 +58,7 @@ export default function DetalleFormulario({ form, onCerrar }) {
           {form.reenviado_por && <Dato k="Reenviado por" v={form.reenviado_por} />}
           <Dato k="Reenvíos usados" v={`${form.reenviosUsados} de ${d.max}`} />
         </div>
-        {(form.dni || form.selfie_id) && <Identificacion form={form} tz={tz} />}
+        {(form.dni || form.selfie_id || form.estado === 'completado') && <Identificacion form={form} tz={tz} puedeEnviar={puede} />}
         {form.link && (
           <div className="mt-4">
             <div className="text-[10px] uppercase font-bold text-muted mb-1">Link del formulario (un solo uso)</div>
@@ -230,7 +230,7 @@ function Captura({ respuesta, pregunta }) {
 }
 
 /* ---------------- Identificación (DNI + selfie) y PDF ---------------- */
-function Identificacion({ form, tz }) {
+function Identificacion({ form, tz, puedeEnviar }) {
   const [url, setUrl] = useState(null);
   const [grande, setGrande] = useState(false);
   const [pdf, setPdf] = useState({ cargando: false, error: null });
@@ -243,21 +243,31 @@ function Identificacion({ form, tz }) {
     setPdf({ cargando: true, error: null });
     try { await api.descargarReporte(form.id); setPdf({ cargando: false, error: null }); } catch (e) { setPdf({ cargando: false, error: e.message }); }
   }
-  const enviado = form.reporte_at && !String(form.reporte_at).startsWith('enviando:');
+  const [envio, setEnvio] = useState({ cargando: false, msg: null, cuando: null });
+  async function mandar() {
+    setEnvio({ cargando: true, msg: null, cuando: null });
+    try { await api.reporteSlack(form.id); setEnvio({ cargando: false, msg: { tono: 'ok', texto: 'Enviado al canal de reportes.' }, cuando: new Date().toISOString() }); } catch (e) { setEnvio({ cargando: false, msg: { tono: 'mal', texto: e.message }, cuando: null }); }
+  }
+  const reporteAt = envio.cuando || form.reporte_at;
+  const enviado = reporteAt && !String(reporteAt).startsWith('enviando:');
   return (
     <div className="mt-4 flex flex-wrap items-center gap-4 rounded-xl border border-borde p-3">
-      {url
+      {form.selfie_id && (url
         ? <button type="button" onClick={() => setGrande(true)} title="Ver selfie"><img src={url} alt="Selfie" className="w-16 h-16 rounded-full object-cover border border-borde" /></button>
-        : <div className="w-16 h-16 rounded-full bg-sec border border-borde" />}
+        : <div className="w-16 h-16 rounded-full bg-sec border border-borde" />)}
       <div className="grid grid-cols-2 gap-x-6 gap-y-1">
-        <Dato k="DNI" v={form.dni} />
-        <Dato k="Empezó (selfie)" v={fechaHora(form.iniciado_at, tz)} />
-        <Dato k="Reporte en Slack" v={enviado ? fechaHora(form.reporte_at, tz) : form.estado === 'completado' ? 'Cuando termine la IA' : '-'} />
+        {form.dni && <Dato k="DNI" v={form.dni} />}
+        {form.iniciado_at && <Dato k="Empezó (selfie)" v={fechaHora(form.iniciado_at, tz)} />}
+        <Dato k="Reporte en Slack" v={enviado ? fechaHora(reporteAt, tz) : form.estado === 'completado' && form.iniciado_at ? 'Cuando termine la IA' : 'No enviado'} />
       </div>
       {form.estado === 'completado' && (
         <div className="ml-auto flex flex-col items-end gap-1">
-          <Boton variante="secundario" icon={Download} cargando={pdf.cargando} onClick={bajar}>Descargar PDF</Boton>
+          <div className="flex gap-2">
+            <Boton variante="secundario" icon={Download} cargando={pdf.cargando} onClick={bajar}>Descargar PDF</Boton>
+            {puedeEnviar && <Boton variante="secundario" icon={Send} cargando={envio.cargando} onClick={mandar}>{enviado ? 'Reenviar a Slack' : 'Enviar a Slack'}</Boton>}
+          </div>
           {pdf.error && <span className="text-[11px] text-mal">{pdf.error}</span>}
+          {envio.msg && <span className={`text-[11px] ${envio.msg.tono === 'ok' ? 'text-ok' : 'text-mal'}`}>{envio.msg.texto}</span>}
         </div>
       )}
       {grande && url && createPortal(

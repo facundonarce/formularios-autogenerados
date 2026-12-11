@@ -95,6 +95,10 @@ export const api = {
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `Error ${r.status}`);
     return URL.createObjectURL(await r.blob());
   },
+  async reporteSlack(formId) {
+    if (DEMO) { await espera(600); return { ok: true }; }
+    return pedir('/api/admin', { method: 'POST', body: JSON.stringify({ accion: 'reporte_slack', formulario: formId }) });
+  },
   // Descarga el PDF del resultado (el mismo que se manda a Slack).
   async descargarReporte(formId) {
     if (DEMO) throw new Error('En el modo demo no se genera el PDF.');
