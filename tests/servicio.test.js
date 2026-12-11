@@ -41,9 +41,12 @@ mock.module('../api/_lib/drive.js', {
   namedExports: {
     descargar: async (id) => ({ bytes: new Uint8Array(String(id).startsWith('CAP') ? [0xff, 0xd8] : [1, 2, 3]), mime: 'video/webm' }),
     subirChico: async ({ nombre }) => { capturasSubidas.push(nombre); return `CAP${capturasSubidas.length}`; },
+    hacerPublico: async (id) => { compartidos.add(id); return true; },
+    linkPublico: (id) => `https://drive.google.com/file/d/${id}/view`,
   },
 });
 const capturasSubidas = [];
+const compartidos = new Set();
 mock.module('../api/_lib/captura.js', {
   namedExports: {
     extraerCuadro: async (bytes, seg) => Buffer.from(`jpg@${seg}`),
@@ -172,6 +175,9 @@ test('despacho, apertura, toma, cierre y puntaje', async () => {
   assert.equal(archivosSlack[0].titulo, `Resultado de auditoría - ${tienda.nombre}`);
   assert.equal(archivosSlack[0].bytes.subarray(0, 4).toString(), '%PDF');
   assert.equal(archivosSlack[0].canal, 'C-REPORTES');
+  // Los videos de las tomas quedan compartidos con link y el PDF tiene los links.
+  assert.ok(compartidos.has('drive123') && compartidos.has('v1') && compartidos.has('v2'));
+  assert.ok(archivosSlack[0].bytes.toString('latin1').includes('https://drive.google.com/file/d/v2/view'));
   assert.ok(archivosSlack[0].nombre.endsWith('.pdf'));
   assert.ok(!String(f.reporte_at).startsWith('enviando') && Date.parse(f.reporte_at));
   assert.equal((await s.enviarReporteSiCorresponde(f.id)).enviado, false);
@@ -180,6 +186,7 @@ test('despacho, apertura, toma, cierre y puntaje', async () => {
   assert.equal(datos.dni, '35123456');
   assert.equal(datos.tomas.length, 4);
   assert.ok(datos.tomas[0].filas.length > 0);
+  assert.deepEqual(datos.tomas[1].videos.map((v) => v.texto), ['Video 1 (12s)', 'Video 2 (40s)']);
   assert.ok(datos.tomas.some((t) => !t.filas.length && t.resumen.startsWith('No se grabó')));
 });
 

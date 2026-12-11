@@ -105,6 +105,18 @@ function dibujar(doc, d) {
     doc.fillColor(C.tx).font('Helvetica-Bold').fontSize(12).text(`${t.id} · ${t.nombre}`, X, yT, { width: W * 0.6 });
     doc.fillColor(t.estadoColor === 'mal' ? C.mal : C.muted).font('Helvetica').fontSize(8.5).text(t.resumen, X, yT + 2, { width: W, align: 'right' });
     doc.y = Math.max(doc.y, yT + 18);
+    if (t.videos?.length) {
+      doc.fillColor(C.muted).font('Helvetica-Bold').fontSize(8).text('VER VIDEOS:  ', X, doc.y, { continued: true });
+      t.videos.forEach((v, i) => {
+        doc.fillColor(C.marca).font('Helvetica-Bold').fontSize(9)
+          .text(v.texto, { link: v.url, underline: true, continued: true });
+        doc.fillColor(C.muted).font('Helvetica').text(i < t.videos.length - 1 ? '   ·   ' : '', { link: null, underline: false, continued: i < t.videos.length - 1 });
+      });
+      if (t.videos.some((v) => v.publico === false && d.compartirIntentado)) {
+        doc.fillColor(C.muted).font('Helvetica').fontSize(7.5).text('Algunos videos no se pudieron hacer públicos: se ven solo con acceso a la unidad de Drive.', X, doc.y + 1, { width: W });
+      }
+      doc.y += 6;
+    }
     if (!t.filas.length) {
       doc.fillColor(C.muted).font('Helvetica').fontSize(9).text(t.vacio, X, doc.y + 2, { width: W });
       doc.y += 10;

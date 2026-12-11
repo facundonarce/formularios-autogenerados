@@ -99,3 +99,18 @@ export async function subirChico({ nombre, mime, bytes }) {
   if (!r.ok) throw new Error(`Drive: no se pudo subir la captura (${r.status} ${await r.text()})`);
   return (await r.json()).id;
 }
+
+// Deja un archivo visible para cualquiera que tenga el link (solo lectura). Se usa para los videos que van
+// en el reporte PDF. Si la unidad compartida no permite compartir fuera de la organización, Drive lo rechaza
+// y el link sigue funcionando solo para quienes tienen acceso a la unidad.
+export async function hacerPublico(id) {
+  const r = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}/permissions?supportsAllDrives=true&fields=id`, {
+    method: 'POST',
+    headers: { Authorization: await bearer(), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ type: 'anyone', role: 'reader', allowFileDiscovery: false }),
+  });
+  if (!r.ok) throw new Error(`Drive: no se pudo compartir el video (${r.status} ${(await r.text()).slice(0, 300)})`);
+  return true;
+}
+
+export const linkPublico = (id) => `https://drive.google.com/file/d/${id}/view`;

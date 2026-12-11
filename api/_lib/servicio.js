@@ -7,7 +7,7 @@ import {
 import { leerTablas, agregarFilas, actualizarFilas, parseJson, configDesde, preguntasDesde, tomasDesde } from './sheets.js';
 import * as slack from './slack.js';
 import { evaluarToma } from './gemini.js';
-import { descargar, subirChico } from './drive.js';
+import { descargar, subirChico, hacerPublico, linkPublico } from './drive.js';
 import { extraerCuadro, videoDelMotivo } from './captura.js';
 import { generarPdf } from './reporte.js';
 import { error } from './http.js';
@@ -568,13 +568,22 @@ export async function armarDatosReporte(ctx, f, { imagenes = true } = {}) {
         captura: r.captura ? await bajar(r.captura) : null,
       });
     }
+    // Links a los videos: con imagenes=true (PDF real) se comparten como "cualquiera con el link".
+    const videos = [];
+    for (const [i, e] of evs.filter((x) => x.archivo_id).entries()) {
+      let publico = false;
+      if (imagenes) {
+        try { publico = await hacerPublico(e.archivo_id); } catch (err) { console.error('Reporte: compartir video', e.archivo_id, err.message); }
+      }
+      videos.push({ texto: `Video ${i + 1}${e.segundos ? ` (${e.segundos}s)` : ''}`, url: linkPublico(e.archivo_id), publico });
+    }
     const segs = evs.reduce((a, e) => a + (Number(e.segundos) || 0), 0);
     const codigo = evs.find((e) => e.codigo_ok)?.codigo_ok;
     const resumen = !evs.length
       ? (duro >= Number(ctx.config.ventana_completar_min) - 0.2 ? 'No se grabó: se terminó el tiempo' : 'No se grabó')
       : `${evs.length > 1 ? `${evs.length} videos · ` : ''}${segs}s${codigo ? ` · código ${codigo === 'SI' ? 'OK' : 'no escuchado'}` : ''}`;
     tomas.push({
-      id: tid, nombre: def.nombre, resumen, estadoColor: evs.length ? '' : 'mal', filas,
+      id: tid, nombre: def.nombre, resumen, estadoColor: evs.length ? '' : 'mal', filas, videos,
       vacio: evs.length ? (evs.some((e) => e.error) ? 'La IA no pudo evaluar esta toma. Se puede reevaluar desde el panel.' : 'Sin respuestas de la IA.') : 'No hay videos de esta toma.',
     });
   }
@@ -593,6 +602,7 @@ export async function armarDatosReporte(ctx, f, { imagenes = true } = {}) {
     modulos: MODULOS.map((m) => ({ nombre: m, ...modulos[m] })),
     pendientes: resp.filter((r) => r.revision === 'pendiente').length,
     tomas,
+    compartirIntentado: imagenes,
     generado: fechaLocal(new Date(), tz),
   };
 }
