@@ -99,7 +99,8 @@ function dibujar(doc, d) {
   cols[5].w = W - cols.slice(0, 5).reduce((s, c) => s + c.w, 0);
 
   for (const t of d.tomas) {
-    lugar(70);
+    // Título + botones de video + encabezado de la tabla + al menos una fila: si no entra, la toma pasa a la hoja siguiente.
+    lugar(t.videos?.length ? 150 : 110);
     doc.y += 6;
     const yT = doc.y;
     doc.fillColor(C.tx).font('Helvetica-Bold').fontSize(12).text(`${t.id} · ${t.nombre}`, X, yT, { width: W * 0.6 });
@@ -142,9 +143,12 @@ function botonesVideo(doc, videos, X, W, compartirIntentado) {
   });
   let x = X;
   let y = doc.y + 4;
-  if (y + alto + 16 > doc.page.height - doc.page.margins.bottom) { doc.addPage(); y = doc.y; }
+  if (y + alto + 20 > doc.page.height - doc.page.margins.bottom) { doc.addPage(); y = doc.y; }
   for (const b of botones) {
-    if (x + b.ancho > X + W) { x = X; y += alto + gap; }
+    if (x + b.ancho > X + W) {
+      x = X; y += alto + gap;
+      if (y + alto + 20 > doc.page.height - doc.page.margins.bottom) { doc.addPage(); y = doc.y; }
+    }
     doc.roundedRect(x, y, b.ancho, alto, 6).fill(C.marca);
     // Triángulo de play dentro de un círculo blanco
     const cx = x + 14;
@@ -164,12 +168,14 @@ function botonesVideo(doc, videos, X, W, compartirIntentado) {
 }
 
 function encabezado(doc, cols, X, W) {
+  // Encabezado + una fila mínima; si no entra, hoja nueva (nunca un encabezado solo al pie).
+  if (doc.y + 18 + 40 > doc.page.height - doc.page.margins.bottom) doc.addPage();
   const y = doc.y;
   doc.rect(X, y, W, 18).fill(C.sec);
   let cx = X;
   doc.fillColor(C.muted).font('Helvetica-Bold').fontSize(7);
   for (const c of cols) {
-    doc.text(c.t.toUpperCase(), cx + 5, y + 6, { width: c.w - 10, align: c.align || 'left' });
+    doc.text(c.t.toUpperCase(), cx + 5, y + 6, { width: c.w - 10, align: c.align || 'left', lineBreak: false });
     cx += c.w;
   }
   doc.y = y + 18;
