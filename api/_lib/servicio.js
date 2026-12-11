@@ -1,14 +1,15 @@
 // Servicio central: programación, envío, apertura, tomas, cierre, cancelación y reenvío de formularios.
-import { CONFIG_DEFAULT, PRODUCTOS_T3, UBICACIONES_T3 } from '../../shared/catalog.js';
+import { CONFIG_DEFAULT, PRODUCTOS_T3, UBICACIONES_T3, MODULOS } from '../../shared/catalog.js';
 import {
   elegirTomas, elegirProductos, programarSemana, proximaFranja, partesLocales, lunesDe, sumarDias,
-  randomToken, randomCode, esNegativa, calcularPuntaje, pct, aplicaATienda,
+  randomToken, randomCode, esNegativa, calcularPuntaje, pct, aplicaATienda, norm, NO_RELEVABLE,
 } from '../../shared/logic.js';
 import { leerTablas, agregarFilas, actualizarFilas, parseJson, configDesde, preguntasDesde, tomasDesde } from './sheets.js';
 import * as slack from './slack.js';
 import { evaluarToma } from './gemini.js';
 import { descargar, subirChico } from './drive.js';
 import { extraerCuadro, videoDelMotivo } from './captura.js';
+import { generarPdf } from './reporte.js';
 import { error } from './http.js';
 
 const TABLAS = ['Config', 'Tiendas', 'Preguntas', 'Tomas', 'Formularios', 'Evidencias', 'Respuestas', 'Usuarios'];
@@ -192,10 +193,17 @@ export async function tick(baseUrl, ahora = new Date()) {
       await slack.avisarAuditoria(`Formulario ${f.id} de ${t.nombre} venció sin abrirse. Queda pendiente de reenvío en el panel.`);
       log.push(`Vencido ${f.id}`);
     }
-    // 5) Abiertos que superaron el tiempo: se cierran con lo grabado.
-    if (f.estado === 'abierto' && f.abierto_at && ahora - new Date(f.abierto_at) >= (comp + 3) * 60000) {
+    // 5) Abiertos que superaron el tiempo (contado desde la selfie): se cierran con lo grabado.
+    if (f.estado === 'abierto' && f.iniciado_at && ahora - new Date(f.iniciado_at) >= (comp + 3) * 60000) {
       await finalizar(ctx, f, { motivo: 'tiempo' });
       log.push(`Cerrado por tiempo ${f.id}`);
+    }
+    // 5b) Abiertos sin DNI ni selfie pasada la ventana de apertura: no empezaron, quedan vencidos (se pueden reenviar).
+    if (f.estado === 'abierto' && !f.iniciado_at && f.abierto_at && ahora - new Date(f.abierto_at) >= (ap + 3) * 60000) {
+      cambios.push({ _row: f._row, estado: 'vencido', token: '' });
+      await slack.actualizarAviso({ canal: f.slack_channel, ts: f.slack_ts, texto: `Formulario vencido: se abrió pero no se cargó el DNI y la selfie · ${t.nombre}` });
+      await slack.avisarAuditoria(`Formulario ${f.id} de ${t.nombre} se abrió pero no se identificaron (DNI y selfie) a tiempo. Queda pendiente de reenvío en el panel.`);
+      log.push(`Vencido sin identificar ${f.id}`);
     }
     // 6) Cancelados o vencidos sin reenvío después de 72 h: No realizado.
     if (['cancelado', 'vencido'].includes(f.estado) && enviado && ahora - enviado >= 72 * 3600000) {
@@ -205,6 +213,7 @@ export async function tick(baseUrl, ahora = new Date()) {
   }
   await actualizarFilas('Formularios', cambios);
   log.push(...await reintentarPendientes(ctx, ahora.getTime()));
+  log.push(...await reportesPendientes(await cargar()));
   return { ok: true, programados: nuevos.length, acciones: log };
 }
 
@@ -220,13 +229,15 @@ function payloadTablet(ctx, f) {
   const tienda = tiendaDe(ctx, f.tienda_id);
   const ids = String(f.tomas).split(',').filter(Boolean);
   const hechas = new Set(ctx.evidencias.filter((e) => e.formulario_id === f.id).map((e) => e.toma));
-  const limite = new Date(new Date(f.abierto_at).getTime() + Number(ctx.config.ventana_completar_min) * 60000);
+  // Los minutos para completar corren desde la selfie (iniciado_at), no desde que se abre el link.
+  const limite = f.iniciado_at ? new Date(new Date(f.iniciado_at).getTime() + Number(ctx.config.ventana_completar_min) * 60000) : null;
   return {
     id: f.id,
     tienda: { nombre: tienda.nombre, pais: tienda.pais },
     tipo: f.tipo,
     codigo: f.codigo,
-    limite: iso(limite),
+    limite: limite ? iso(limite) : null,
+    identificado: !!f.iniciado_at,
     minutos: Number(ctx.config.ventana_completar_min),
     max_video_seg: Number(ctx.config.max_video_seg) || 120,
     productos: parseJson(f.productos, []),
@@ -251,8 +262,35 @@ export async function abrir(token) {
   }
   if (f.estado !== 'abierto') throw error(410, 'Este formulario ya no está disponible.');
   const p = payloadTablet(ctx, f);
-  if (ahora > new Date(new Date(p.limite).getTime() + 3 * 60000)) throw error(410, 'Se terminó el tiempo de este formulario.');
+  if (p.limite && ahora > new Date(new Date(p.limite).getTime() + 3 * 60000)) throw error(410, 'Se terminó el tiempo de este formulario.');
+  if (!p.limite && ahora > venceIdentificacion(ctx, f)) throw error(410, 'El tiempo para empezar este formulario terminó.');
   return p;
+}
+
+// Una vez abierto el link, hay ventana_apertura_min para cargar el DNI y la selfie.
+const venceIdentificacion = (ctx, f) => new Date(new Date(f.abierto_at).getTime() + Number(ctx.config.ventana_apertura_min) * 60000);
+
+const limpiarDni = (v) => String(v || '').replace(/[.\s-]/g, '');
+
+// Paso 1 y 2 en la tablet: DNI y selfie. Con la selfie guardada empiezan a correr los minutos para completar.
+// Si se vuelve a llamar (recarga de la tablet), devuelve el formulario sin cambiar nada.
+export async function identificar({ token, dni, selfie }) {
+  const ctx = await cargar(['Config', 'Tiendas', 'Tomas', 'Formularios', 'Evidencias']);
+  const f = porToken(ctx, token);
+  if (f.estado !== 'abierto') throw error(410, 'Este formulario ya no está disponible.');
+  if (f.iniciado_at) return payloadTablet(ctx, f);
+  if (new Date() > venceIdentificacion(ctx, f)) throw error(410, 'El tiempo para empezar este formulario terminó.');
+  const doc = limpiarDni(dni);
+  if (!/^\d{7,8}$/.test(doc)) throw error(400, 'El DNI tiene que tener 7 u 8 números, sin puntos.');
+  const b64 = String(selfie || '').replace(/^data:image\/\w+;base64,/, '');
+  const jpg = Buffer.from(b64, 'base64');
+  if (jpg.length < 2000 || jpg[0] !== 0xff || jpg[1] !== 0xd8) throw error(400, 'Falta la selfie.');
+  if (jpg.length > 3_000_000) throw error(400, 'La selfie es demasiado grande.');
+  const selfieId = await subirChico({ nombre: `${String(f.enviado_at || iso(new Date())).slice(0, 10)}_${f.tienda_id}_${f.id}_selfie.jpg`, mime: 'image/jpeg', bytes: jpg });
+  const inicio = iso(new Date());
+  await actualizarFilas('Formularios', [{ _row: f._row, dni: doc, selfie_id: selfieId, iniciado_at: inicio }]);
+  Object.assign(f, { dni: doc, selfie_id: selfieId, iniciado_at: inicio });
+  return payloadTablet(ctx, f);
 }
 
 // Pantalla de espera de la tablet: devuelve el formulario pendiente de la tienda, si hay.
@@ -265,7 +303,7 @@ export async function pendienteDeTienda(clave) {
   const comp = (Number(ctx.config.ventana_completar_min) + 3) * 60000;
   const f = ctx.formularios.find((x) => x.tienda_id === tienda.id && x.token && (
     (x.estado === 'enviado' && ahora - new Date(x.enviado_at) < ap)
-    || (x.estado === 'abierto' && ahora - new Date(x.abierto_at) < comp)));
+    || (x.estado === 'abierto' && (x.iniciado_at ? ahora - new Date(x.iniciado_at) < comp : ahora - new Date(x.abierto_at) < ap))));
   return {
     tienda: { nombre: tienda.nombre },
     pendiente: f ? { token: f.token, tipo: f.tipo, estado: f.estado, vence: iso(new Date(new Date(f.enviado_at).getTime() + ap)) } : null,
@@ -276,6 +314,7 @@ export async function pendienteDeTienda(clave) {
 export function validarSubida(ctx, token) {
   const f = porToken(ctx, token);
   if (f.estado !== 'abierto') throw error(410, 'Este formulario ya no acepta videos.');
+  if (!f.iniciado_at) throw error(409, 'Primero cargá el DNI y la selfie.');
   return f;
 }
 
@@ -410,7 +449,10 @@ export async function evaluarTomaPendiente(formId, toma) {
   if (!f) return { ok: false, error: 'Formulario no encontrado' };
   const evs = ctx.evidencias.filter((e) => e.formulario_id === formId && e.toma === toma && e.archivo_id);
   if (!evs.length || !evs.some(sinEvaluar)) return { ok: true, omitida: true };
-  return evaluarGrupo(ctx, f, evs);
+  const r = await evaluarGrupo(ctx, f, evs);
+  // Si era la última toma pendiente de un formulario ya terminado, sale el reporte a Slack.
+  await enviarReporteSiCorresponde(formId).catch((e) => console.error('Reporte', formId, e.message));
+  return r;
 }
 
 // Vuelve a evaluar con IA las tomas de un formulario que quedaron con error o colgadas (botón del panel).
@@ -429,6 +471,7 @@ export async function reevaluar(ctx, formId) {
     const r = await evaluarGrupo(ctx, f, g.evs);
     if (r.ok) ok += 1; else errores.push(`${g.toma}: ${r.error}`);
   }
+  await enviarReporteSiCorresponde(f.id).catch((e) => console.error('Reporte', f.id, e.message));
   return { ok: true, evaluadas: ok, errores };
 }
 
@@ -469,7 +512,7 @@ export async function terminar(token) {
   const f = porToken(ctx, token);
   if (f.estado !== 'abierto') throw error(410, 'Este formulario ya no está abierto.');
   await finalizar(ctx, f);
-  return { ok: true };
+  return { ok: true, formulario_id: f.id };
 }
 
 export async function cancelar(token, motivo) {
@@ -481,6 +524,146 @@ export async function cancelar(token, motivo) {
   await slack.actualizarAviso({ canal: f.slack_channel, ts: f.slack_ts, texto: `Formulario cancelado por la tienda · ${motivo || 'Atendiendo clientes'}` });
   await slack.avisarAuditoria(`${tienda.nombre} canceló el formulario ${f.id} (${motivo || 'atendiendo clientes'}). Queda pendiente de reenvío en el panel.`);
   return { ok: true };
+}
+
+
+/* ---------------- Reporte PDF y envío a Slack ---------------- */
+
+const fechaLocal = (v, tz) => (v ? new Intl.DateTimeFormat('es-AR', { timeZone: tz, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(v)) : '-');
+const mayus = (v) => String(v ?? '').toUpperCase();
+
+function chipRespuesta(p, valor) {
+  if (norm(valor) === NO_RELEVABLE) return { texto: 'NO SE VE', tono: 'neutro' };
+  return { texto: mayus(valor), tono: esNegativa(p || {}, valor) ? 'mal' : 'ok' };
+}
+
+// Arma todo lo que va en el PDF (los mismos números y tablas que el detalle del panel).
+// Con imagenes=true baja de Drive la selfie y las capturas de las incidencias.
+export async function armarDatosReporte(ctx, f, { imagenes = true } = {}) {
+  const tienda = tiendaDe(ctx, f.tienda_id);
+  const tz = tienda.timezone || 'America/Argentina/Buenos_Aires';
+  const porNum = Object.fromEntries(ctx.preguntas.map((p) => [Number(p.num), p]));
+  const resp = ctx.respuestas.filter((r) => r.formulario_id === f.id);
+  const { modulos, total } = calcularPuntaje(resp, porNum, tienda.tipo);
+  const bajar = async (id) => {
+    if (!imagenes || !id) return null;
+    try { return Buffer.from((await descargar(id)).bytes); } catch (e) { console.error('Reporte: imagen', id, e.message); return null; }
+  };
+  const duro = (Date.parse(f.completado_at) - Date.parse(f.iniciado_at || f.abierto_at)) / 60000;
+  const tomas = [];
+  for (const tid of String(f.tomas).split(',').filter(Boolean)) {
+    const def = ctx.tomas.find((t) => t.id === tid) || { id: tid, nombre: tid };
+    const evs = ctx.evidencias.filter((e) => e.formulario_id === f.id && e.toma === tid);
+    const filas = [];
+    for (const r of resp.filter((x) => porNum[Number(x.pregunta)]?.toma === tid).sort((a, b) => Number(a.pregunta) - Number(b.pregunta))) {
+      const p = porNum[Number(r.pregunta)];
+      const ia = chipRespuesta(p, r.respuesta);
+      const pendiente = r.revision === 'pendiente';
+      const fin = pendiente ? { texto: 'REVISAR', tono: 'medio' } : chipRespuesta(p, r.respuesta_final || r.respuesta);
+      const incidencia = !pendiente && esNegativa(p || {}, r.respuesta_final || r.respuesta);
+      filas.push({
+        num: r.pregunta, pregunta: p?.texto || `Pregunta ${r.pregunta}`, ia: ia.texto, iaTono: ia.tono, conf: String(r.confianza ?? ''),
+        final: fin.texto, finalTono: fin.tono, incidencia,
+        motivo: `${r.motivo || ''}${Number(r.segundo) >= 0 ? ` · seg. ${r.segundo}` : ''}`,
+        captura: r.captura ? await bajar(r.captura) : null,
+      });
+    }
+    const segs = evs.reduce((a, e) => a + (Number(e.segundos) || 0), 0);
+    const codigo = evs.find((e) => e.codigo_ok)?.codigo_ok;
+    const resumen = !evs.length
+      ? (duro >= Number(ctx.config.ventana_completar_min) - 0.2 ? 'No se grabó: se terminó el tiempo' : 'No se grabó')
+      : `${evs.length > 1 ? `${evs.length} videos · ` : ''}${segs}s${codigo ? ` · código ${codigo === 'SI' ? 'OK' : 'no escuchado'}` : ''}`;
+    tomas.push({
+      id: tid, nombre: def.nombre, resumen, estadoColor: evs.length ? '' : 'mal', filas,
+      vacio: evs.length ? (evs.some((e) => e.error) ? 'La IA no pudo evaluar esta toma. Se puede reevaluar desde el panel.' : 'Sin respuestas de la IA.') : 'No hay videos de esta toma.',
+    });
+  }
+  return {
+    titulo: `Resultado de auditoría - ${tienda.nombre}`,
+    tienda: tienda.nombre,
+    tipo: f.tipo === 'mensual' ? 'Relevamiento mensual' : 'Formulario semanal',
+    formularioId: f.id,
+    zona: tz.replace('America/', '').replace(/_/g, ' '),
+    dni: f.dni || '-',
+    selfie: await bajar(f.selfie_id),
+    inicio: fechaLocal(f.iniciado_at || f.abierto_at, tz),
+    fin: fechaLocal(f.completado_at, tz),
+    cerradoPorTiempo: duro >= Number(ctx.config.ventana_completar_min) - 0.2,
+    total,
+    modulos: MODULOS.map((m) => ({ nombre: m, ...modulos[m] })),
+    pendientes: resp.filter((r) => r.revision === 'pendiente').length,
+    tomas,
+    generado: fechaLocal(new Date(), tz),
+  };
+}
+
+export async function pdfDeFormulario(ctx, formId) {
+  const f = ctx.formularios.find((x) => x.id === formId);
+  if (!f) throw error(404, 'Formulario no encontrado');
+  const datos = await armarDatosReporte(ctx, f);
+  return { pdf: await generarPdf(datos), nombre: `Auditoria_${f.tienda_id}_${String(f.completado_at || f.enviado_at || '').slice(0, 10)}_${f.id}.pdf`, titulo: datos.titulo };
+}
+
+// ¿Ya terminó todo lo de la IA? Cada toma con videos tiene que estar evaluada o haber agotado los reintentos.
+function iaTerminada(ctx, f) {
+  return agrupar(ctx.evidencias.filter((e) => e.formulario_id === f.id))
+    .every((g) => g.evs.every((e) => e.evaluado_at) || g.evs.some((e) => e.error && intentosDe(e) >= 6));
+}
+
+const espera = (ms) => new Promise((ok) => setTimeout(ok, ms));
+// Una marca "enviando" de más de 10 minutos es de un proceso que se cortó: se puede volver a intentar.
+const marcaColgada = (v) => {
+  const m = String(v || '').match(/^enviando:([^:]+:[^:]+:[^:]+):/);
+  return !!m && Date.now() - Date.parse(m[1]) > 10 * 60000;
+};
+const MAX_HORAS_REPORTE = 48;
+
+// Manda el PDF al canal de reportes de Slack una sola vez por formulario, cuando está completado y la IA terminó.
+// Solo para formularios con DNI y selfie (los anteriores a esta función no se mandan).
+// Para que dos procesos no lo manden a la vez, se reserva con una marca y se confirma releyendo el Sheet.
+export async function enviarReporteSiCorresponde(formId, { ctx: ctxDado } = {}) {
+  let ctx = ctxDado || await cargar();
+  let f = ctx.formularios.find((x) => x.id === formId);
+  if (!f || f.estado !== 'completado' || !f.iniciado_at || (f.reporte_at && !marcaColgada(f.reporte_at))) return { enviado: false };
+  if (Date.now() - Date.parse(f.completado_at) > MAX_HORAS_REPORTE * 3600000) return { enviado: false };
+  if (!iaTerminada(ctx, f)) return { enviado: false, esperando: true };
+  // Sin bot o sin canal no se marca nada: el reporte sale cuando se configure (dentro de las 48 h).
+  const canal = process.env.SLACK_REPORTES_CHANNEL;
+  if (!process.env.SLACK_BOT_TOKEN || !canal) return { enviado: false, sinSlack: true };
+
+  const marca = `enviando:${iso(new Date())}:${randomToken(8)}`;
+  await actualizarFilas('Formularios', [{ _row: f._row, reporte_at: marca }]);
+  await espera(1200 + Math.random() * 800);
+  ctx = await cargar();
+  f = ctx.formularios.find((x) => x.id === formId);
+  if (f?.reporte_at !== marca) return { enviado: false, otro: true };
+
+  try {
+    const { pdf, nombre, titulo } = await pdfDeFormulario(ctx, formId);
+    const r = await slack.subirArchivo({ canal, nombre, titulo, bytes: pdf, comentario: `*${titulo}*` });
+    if (!r.ok) throw new Error(r.error || 'Slack no aceptó el archivo');
+    await actualizarFilas('Formularios', [{ _row: f._row, reporte_at: iso(new Date()) }]);
+    return { enviado: true };
+  } catch (e) {
+    console.error('Reporte', formId, e.message);
+    // Se libera para que la tarea programada lo reintente.
+    await actualizarFilas('Formularios', [{ _row: f._row, reporte_at: '' }]);
+    return { enviado: false, error: e.message };
+  }
+}
+
+// Respaldo desde la tarea programada: reportes que quedaron sin mandar (o con una marca colgada de más de 10 min).
+async function reportesPendientes(ctx) {
+  const log = [];
+  for (const f of ctx.formularios) {
+    if (f.estado !== 'completado' || !f.iniciado_at || (f.reporte_at && !marcaColgada(f.reporte_at))) continue;
+    if (Date.now() - Date.parse(f.completado_at) > MAX_HORAS_REPORTE * 3600000) continue;
+    if (!iaTerminada(ctx, f)) continue;
+    if (!process.env.SLACK_BOT_TOKEN || !process.env.SLACK_REPORTES_CHANNEL) break;
+    const r = await enviarReporteSiCorresponde(f.id);
+    if (r.enviado || r.error) log.push(`Reporte ${f.id}: ${r.enviado ? 'enviado a Slack' : `falló (${r.error})`}`);
+  }
+  return log;
 }
 
 /* ---------------- Acciones del panel ---------------- */

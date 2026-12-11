@@ -1,7 +1,7 @@
 // Drawer con el detalle de un formulario: datos, cadena de reenvíos, evidencias y respuestas por toma.
 import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { Video, Mic, CheckCircle2, AlertTriangle, Clock, ExternalLink, Sparkles, Loader2, ImageOff, X } from 'lucide-react';
+import { Video, Mic, CheckCircle2, AlertTriangle, Clock, ExternalLink, Sparkles, Loader2, ImageOff, X, Download } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useDatos } from '../lib/datos.jsx';
 import { Drawer, Card, CardTitle, Badge, Tabla, Guion, LinkCopiable, Boton, Aviso } from './ui.jsx';
@@ -58,6 +58,7 @@ export default function DetalleFormulario({ form, onCerrar }) {
           {form.reenviado_por && <Dato k="Reenviado por" v={form.reenviado_por} />}
           <Dato k="Reenvíos usados" v={`${form.reenviosUsados} de ${d.max}`} />
         </div>
+        {(form.dni || form.selfie_id) && <Identificacion form={form} tz={tz} />}
         {form.link && (
           <div className="mt-4">
             <div className="text-[10px] uppercase font-bold text-muted mb-1">Link del formulario (un solo uso)</div>
@@ -225,5 +226,46 @@ function Captura({ respuesta, pregunta }) {
         document.body,
       )}
     </>
+  );
+}
+
+/* ---------------- Identificación (DNI + selfie) y PDF ---------------- */
+function Identificacion({ form, tz }) {
+  const [url, setUrl] = useState(null);
+  const [grande, setGrande] = useState(false);
+  const [pdf, setPdf] = useState({ cargando: false, error: null });
+  useEffect(() => {
+    let vivo = true;
+    if (form.selfie_id) api.selfie(form.id).then((u) => vivo && setUrl(u)).catch(() => {});
+    return () => { vivo = false; };
+  }, [form.id, form.selfie_id]);
+  async function bajar() {
+    setPdf({ cargando: true, error: null });
+    try { await api.descargarReporte(form.id); setPdf({ cargando: false, error: null }); } catch (e) { setPdf({ cargando: false, error: e.message }); }
+  }
+  const enviado = form.reporte_at && !String(form.reporte_at).startsWith('enviando:');
+  return (
+    <div className="mt-4 flex flex-wrap items-center gap-4 rounded-xl border border-borde p-3">
+      {url
+        ? <button type="button" onClick={() => setGrande(true)} title="Ver selfie"><img src={url} alt="Selfie" className="w-16 h-16 rounded-full object-cover border border-borde" /></button>
+        : <div className="w-16 h-16 rounded-full bg-sec border border-borde" />}
+      <div className="grid grid-cols-2 gap-x-6 gap-y-1">
+        <Dato k="DNI" v={form.dni} />
+        <Dato k="Empezó (selfie)" v={fechaHora(form.iniciado_at, tz)} />
+        <Dato k="Reporte en Slack" v={enviado ? fechaHora(form.reporte_at, tz) : form.estado === 'completado' ? 'Cuando termine la IA' : '-'} />
+      </div>
+      {form.estado === 'completado' && (
+        <div className="ml-auto flex flex-col items-end gap-1">
+          <Boton variante="secundario" icon={Download} cargando={pdf.cargando} onClick={bajar}>Descargar PDF</Boton>
+          {pdf.error && <span className="text-[11px] text-mal">{pdf.error}</span>}
+        </div>
+      )}
+      {grande && url && createPortal(
+        <div className="fixed inset-0 z-[100] bg-tx/80 flex items-center justify-center p-4" onClick={() => setGrande(false)}>
+          <img src={url} alt="Selfie" className="max-h-[80vh] max-w-full rounded-xl" />
+        </div>,
+        document.body,
+      )}
+    </div>
   );
 }

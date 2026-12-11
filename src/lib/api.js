@@ -88,6 +88,24 @@ async function turnoCaptura(fn) {
 const cacheCapturas = new Map();
 
 export const api = {
+  // Selfie de quien completó un formulario (object URL, o null en el demo).
+  async selfie(formId) {
+    if (DEMO) return null;
+    const r = await fetch(`/api/captura?selfie=${encodeURIComponent(formId)}`, { headers: tokenGoogle ? { Authorization: `Bearer ${tokenGoogle}` } : {} });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `Error ${r.status}`);
+    return URL.createObjectURL(await r.blob());
+  },
+  // Descarga el PDF del resultado (el mismo que se manda a Slack).
+  async descargarReporte(formId) {
+    if (DEMO) throw new Error('En el modo demo no se genera el PDF.');
+    const r = await fetch(`/api/reporte?formulario=${encodeURIComponent(formId)}`, { headers: tokenGoogle ? { Authorization: `Bearer ${tokenGoogle}` } : {} });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `Error ${r.status}`);
+    const nombre = (r.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/)?.[1] || `Auditoria_${formId}.pdf`;
+    const url = URL.createObjectURL(await r.blob());
+    const a = Object.assign(document.createElement('a'), { href: url, download: nombre });
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  },
   // Devuelve un object URL con el JPG de la captura de una incidencia (o null en el demo).
   captura(respuestaId) {
     if (DEMO) return Promise.resolve(null);
@@ -118,7 +136,7 @@ export const api = {
       const tomas = ['T3', 'T1', 'T6', 'T5'].map((id) => ({ ...TOMAS.find((t) => t.id === id), hecha: false }));
       return {
         id: 'F-DEMO', tienda: { nombre: 'Tienda Recoleta', pais: 'Argentina' }, tipo: 'semanal', codigo: '4821',
-        limite: new Date(Date.now() + 15 * 60000).toISOString(), minutos: 15, max_video_seg: Number(new URLSearchParams(location.search).get('max')) || 120,
+        limite: null, identificado: false, minutos: 15, max_video_seg: Number(new URLSearchParams(location.search).get('max')) || 120,
         productos: ['El cochecito exhibido más cerca de la caja', 'La butaca para auto exhibida en la tarima principal', 'La cuna exhibida más cerca del espejo'],
         tomas,
       };
@@ -170,6 +188,11 @@ export const api = {
       return { tienda: { nombre: 'Tienda Recoleta' }, pendiente: { token: 'demo', tipo: 'semanal', estado: 'enviado', vence: new Date(Date.now() + 12 * 60000).toISOString() }, consultado: new Date().toISOString() };
     }
     return pedir(`/api/form?tienda=${encodeURIComponent(clave)}`);
+  },
+  // Paso de identificación: DNI + selfie (JPG en base64). Devuelve el formulario con el reloj ya corriendo.
+  async identificar({ token, dni, selfie, form }) {
+    if (DEMO) { await espera(600); return { ...form, identificado: true, limite: new Date(Date.now() + (form.minutos || 15) * 60000).toISOString() }; }
+    return pedir('/api/form', { method: 'POST', body: JSON.stringify({ token, accion: 'identificar', dni, selfie }) });
   },
   async terminar(token) {
     if (DEMO) { await espera(500); return { ok: true }; }

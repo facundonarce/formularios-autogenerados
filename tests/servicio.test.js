@@ -51,6 +51,22 @@ mock.module('../api/_lib/captura.js', {
   },
 });
 
+const archivosSlack = [];
+mock.module('../api/_lib/slack.js', {
+  namedExports: {
+    avisarFormulario: async ({ canal }) => ({ ok: true, ts: `sim-${Date.now()}`, channel: canal }),
+    recordar: async () => ({ ok: true }),
+    actualizarAviso: async () => ({ ok: true }),
+    enHilo: async () => ({ ok: true }),
+    avisarAuditoria: async () => ({ ok: true }),
+    subirArchivo: async (a) => { archivosSlack.push(a); return { ok: true }; },
+  },
+});
+// JPG falso (encabezado válido) para la selfie.
+const selfieB64 = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(3000, 7)]).toString('base64');
+
+process.env.SLACK_BOT_TOKEN = 'xoxb-test';
+process.env.SLACK_REPORTES_CHANNEL = 'C-REPORTES';
 const s = await import('../api/_lib/servicio.js');
 const admin = { email: 'facundoarce@biamex.com', rol: 'admin' };
 const semanal = (i) => db.Formularios.filter((f) => f.tipo === 'semanal' && !f.origen_id)[i];
@@ -72,6 +88,28 @@ test('despacho, apertura, toma, cierre y puntaje', async () => {
   const p = await s.abrir(f.token);
   assert.equal(f.estado, 'abierto');
   assert.equal(p.tomas.length, 4);
+  // Antes del DNI y la selfie no corre el reloj ni se pueden subir videos.
+  assert.equal(p.identificado, false);
+  assert.equal(p.limite, null);
+  await assert.rejects(() => s.registrarToma({ token: f.token, toma: p.tomas[0].id, archivo: { id: 'x' } }), /DNI y la selfie/);
+  await assert.rejects(() => s.identificar({ token: f.token, dni: '12.34', selfie: selfieB64 }), /7 u 8 números/);
+  await assert.rejects(() => s.identificar({ token: f.token, dni: '35123456', selfie: 'nada' }), /Falta la selfie/);
+  const antesSelfie = Date.now();
+  const pi = await s.identificar({ token: f.token, dni: '35.123.456', selfie: selfieB64 });
+  assert.equal(pi.identificado, true);
+  assert.equal(f.dni, '35123456');
+  assert.ok(f.selfie_id && f.iniciado_at);
+  assert.ok(capturasSubidas.at(-1).endsWith(`_${f.id}_selfie.jpg`));
+  // Los minutos corren desde la selfie.
+  const minutos = (Date.parse(pi.limite) - Date.parse(f.iniciado_at)) / 60000;
+  assert.equal(minutos, Number(CONFIG_DEFAULT.ventana_completar_min));
+  assert.ok(Date.parse(f.iniciado_at) >= antesSelfie - 5);
+  // Repetirlo (recarga de la tablet) no cambia nada.
+  const selfieId = f.selfie_id;
+  await s.identificar({ token: f.token, dni: '99999999', selfie: selfieB64 });
+  assert.equal(f.dni, '35123456');
+  assert.equal(f.selfie_id, selfieId);
+  assert.equal((await s.abrir(f.token)).identificado, true);
   const toma = p.tomas[0].id;
   // Registrar la toma no llama a la IA: responde enseguida.
   const r = await s.registrarToma({ token: f.token, toma, archivo: { id: 'drive123', link: 'https://drive/x' }, segundos: 30, mime: 'video/webm' });
@@ -93,7 +131,7 @@ test('despacho, apertura, toma, cierre y puntaje', async () => {
   assert.ok(conCaptura.length > 0);
   const porNum = Object.fromEntries(db.Preguntas.map((q) => [Number(q.num), q]));
   for (const x of resp) assert.equal(!!x.captura, esNegativa(porNum[Number(x.pregunta)], x.respuesta), `captura de P${x.pregunta}`);
-  assert.ok(capturasSubidas[0].includes(`_${f.id}_${toma}_P`));
+  assert.ok(capturasSubidas.some((n) => n.includes(`_${f.id}_${toma}_P`)));
   // El panel la pide: si ya existe la lee de Drive; si falta (respuestas viejas) la genera y la guarda.
   const ctxP = await s.cargar();
   assert.deepEqual([...(await s.capturaDeRespuesta(ctxP, conCaptura[0].id)).jpg], [0xff, 0xd8]);
@@ -125,6 +163,55 @@ test('despacho, apertura, toma, cierre y puntaje', async () => {
   assert.equal(f.estado, 'completado');
   assert.equal(f.token, '');
   await assert.rejects(() => s.abrir(f.token), /no es válido/);
+
+  // Reporte: como la IA ya evaluó todo, sale el PDF al canal de reportes una sola vez.
+  const [r1, r2] = await Promise.all([s.enviarReporteSiCorresponde(f.id), s.enviarReporteSiCorresponde(f.id)]);
+  assert.equal([r1, r2].filter((x) => x.enviado).length, 1);
+  assert.equal(archivosSlack.length, 1);
+  const tienda = db.Tiendas.find((t) => t.id === f.tienda_id);
+  assert.equal(archivosSlack[0].titulo, `Resultado de auditoría - ${tienda.nombre}`);
+  assert.equal(archivosSlack[0].bytes.subarray(0, 4).toString(), '%PDF');
+  assert.equal(archivosSlack[0].canal, 'C-REPORTES');
+  assert.ok(archivosSlack[0].nombre.endsWith('.pdf'));
+  assert.ok(!String(f.reporte_at).startsWith('enviando') && Date.parse(f.reporte_at));
+  assert.equal((await s.enviarReporteSiCorresponde(f.id)).enviado, false);
+  // Los datos del PDF tienen el DNI y las tomas con sus respuestas.
+  const datos = await s.armarDatosReporte(await s.cargar(), f, { imagenes: false });
+  assert.equal(datos.dni, '35123456');
+  assert.equal(datos.tomas.length, 4);
+  assert.ok(datos.tomas[0].filas.length > 0);
+  assert.ok(datos.tomas.some((t) => !t.filas.length && t.resumen.startsWith('No se grabó')));
+});
+
+test('el reporte espera a que la IA termine y no sale para formularios sin selfie', async () => {
+  const base = { tienda_id: db.Tiendas[0].id, tipo: 'semanal', estado: 'completado', tomas: 'T1', programado_para: new Date().toISOString(), completado_at: new Date().toISOString() };
+  db.Formularios.push({ ...base, id: 'F-viejo' }); // anterior al DNI y la selfie
+  db.Formularios.push({ ...base, id: 'F-espera', dni: '30111222', iniciado_at: new Date().toISOString() });
+  db.Evidencias.push({ id: 'E-espera', formulario_id: 'F-espera', toma: 'T1', archivo_id: 'zz', creado_at: new Date().toISOString() });
+  const antes = archivosSlack.length;
+  // Mientras la IA no terminó, espera.
+  assert.equal((await s.enviarReporteSiCorresponde('F-espera')).esperando, true);
+  // Sin Slack configurado no sale ni se marca.
+  const token = process.env.SLACK_BOT_TOKEN;
+  delete process.env.SLACK_BOT_TOKEN;
+  await s.evaluarTomaPendiente('F-espera', 'T1');
+  assert.equal(archivosSlack.length, antes);
+  assert.equal(db.Formularios.find((x) => x.id === 'F-espera').reporte_at, undefined);
+  process.env.SLACK_BOT_TOKEN = token;
+  assert.equal((await s.enviarReporteSiCorresponde('F-viejo')).enviado, false);
+  // Ya evaluada: sale al llamarlo (o en la próxima corrida de la tarea programada).
+  assert.equal((await s.enviarReporteSiCorresponde('F-espera')).enviado, true);
+  assert.equal(archivosSlack.length, antes + 1);
+  assert.ok(db.Formularios.find((x) => x.id === 'F-espera').reporte_at);
+});
+
+test('abierto sin DNI ni selfie: vence pasada la ventana de apertura', async () => {
+  const hace = (m) => new Date(Date.now() - m * 60000).toISOString();
+  db.Formularios.push({ id: 'F-sinid', tienda_id: db.Tiendas[0].id, tipo: 'semanal', estado: 'abierto', token: 'tok-sinid', programado_para: hace(25), enviado_at: hace(25), abierto_at: hace(20), tomas: 'T1,T2', codigo: '1234' });
+  await assert.rejects(() => s.identificar({ token: 'tok-sinid', dni: '30111222', selfie: selfieB64 }), /terminó/);
+  const r = await s.tick('https://x', new Date());
+  assert.ok(r.acciones.includes('Vencido sin identificar F-sinid'));
+  assert.equal(db.Formularios.find((x) => x.id === 'F-sinid').estado, 'vencido');
 });
 
 test('pantalla de espera de la tablet', async () => {

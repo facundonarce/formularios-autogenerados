@@ -52,7 +52,10 @@ tests/                 node --test (lógica + servicio con Sheet en memoria)
 2. **Envío:** a la hora sorteada recién se eligen las tomas (T3 casi siempre; el resto ponderado por las fallas de la
    tienda), los productos de T3, el código de 4 dígitos y el token. La pantalla de espera de la tablet lo detecta
    (consulta cada 60 s), suena y muestra "Empezar ahora". En la etapa 2 se suma el aviso por Slack.
-3. **Tablet:** 15 min para abrir (recordatorio a los 10), 15 min para completar; cada video hasta 2 min (se corta solo). Solo cámara en vivo, sin galería.
+3. **Tablet:** 15 min para abrir (recordatorio a los 10). Al abrir el link: (1) DNI, (2) selfie con la cámara frontal
+   (se guarda en Drive) y (3) directo a las tomas: recién ahí empiezan los 15 min para completar. Si en 15 min desde
+   que se abrió no se carga el DNI y la selfie, queda "vencido" y se puede reenviar.
+   Cada video hasta 2 min (se corta solo). Solo cámara en vivo, sin galería.
    En cada toma se pueden grabar uno o varios videos (hasta 6), sin duración mínima; se pueden mirar y borrar
    antes de enviar. Cada video empieza con el código dicho en voz alta. La vista de la cámara respeta la orientación
    real (vertical u horizontal) y muestra el cuadro completo, igual a lo que se graba.
@@ -131,6 +134,13 @@ pegá `scripts/apps-script-cron.gs`, cargá `APP_URL` y `CRON_SECRET` en las pro
 ### Etapa 2: Slack
 Crear una app en api.slack.com con scope de bot `chat:write`, instalarla, invitar el bot a los canales y cargar
 `SLACK_BOT_TOKEN`, `SLACK_AUDIT_CHANNEL` y el ID de canal de cada tienda en la columna `slack_channel`.
+
+**Reporte PDF a Slack:** cuando un formulario está completado y la IA terminó de evaluar todas sus tomas, se arma un PDF
+(`api/_lib/reporte.js`, con pdfkit: DNI, selfie, puntaje por módulo y una tabla por toma con las capturas de las
+incidencias) y se sube al canal `SLACK_REPORTES_CHANNEL` (ID del canal) con el título
+"Resultado de auditoría - <tienda>". Necesita `SLACK_BOT_TOKEN` con los scopes `chat:write` y `files:write`, y el bot
+invitado a ese canal. Sale una sola vez por formulario (columna `reporte_at`); si falla, la tarea programada lo
+reintenta durante 48 h. Sin token o sin canal no se manda ni se marca. El panel tiene "Descargar PDF" (`GET /api/reporte`).
 
 ## Tests
 

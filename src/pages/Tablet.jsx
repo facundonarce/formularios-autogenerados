@@ -2,7 +2,7 @@
 // temporizador y opción de cancelar si entra un cliente. No permite subir archivos de la galería.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { Camera, Circle, Square, Send, CheckCircle2, AlertTriangle, Timer, Mic, UserRound, Loader2, Plus, Trash2, Video, X } from 'lucide-react';
+import { Camera, Circle, Square, Send, CheckCircle2, AlertTriangle, Timer, Mic, UserRound, Loader2, Plus, Trash2, Video, X, RotateCcw, ArrowRight } from 'lucide-react';
 import { api } from '../lib/api.js';
 
 function elegirMime() {
@@ -260,13 +260,117 @@ function Grabadora({ codigo, onListo, simulada, maxSeg = 120 }) {
   );
 }
 
+/* ---------------- Identificación: DNI y selfie ---------------- */
+
+function PasoDni({ form, valor, onListo }) {
+  const [dni, setDni] = useState(valor || '');
+  const limpio = dni.replace(/\D/g, '');
+  const valido = limpio.length >= 7 && limpio.length <= 8;
+  return (
+    <div className="space-y-4">
+      <div className="bg-white rounded-2xl border border-borde p-5 space-y-3">
+        <div className="text-xs text-muted font-bold uppercase">Paso 1 de 2 · Identificación</div>
+        <label className="block">
+          <span className="text-lg font-bold text-tx">Ingresá tu DNI</span>
+          <input
+            autoFocus inputMode="numeric" pattern="[0-9]*" maxLength={10} placeholder="Sin puntos"
+            value={dni} onChange={(e) => setDni(e.target.value.replace(/[^\d]/g, ''))}
+            onKeyDown={(e) => e.key === 'Enter' && valido && onListo(limpio)}
+            className="mt-2 w-full rounded-xl border border-borde px-4 py-3 text-2xl font-bold tracking-widest tabular-nums text-tx focus:outline-none focus:border-marca"
+          />
+        </label>
+        {dni && !valido && <p className="text-xs text-mal">El DNI tiene 7 u 8 números.</p>}
+      </div>
+      <div className="bg-sec rounded-2xl p-4 text-sm text-tx2 space-y-1.5">
+        <p>Después te vamos a pedir una <b>selfie</b>. Cuando la confirmes empiezan a correr los <b>{form.minutos || 15} minutos</b> para grabar las {form.tomas.length} tomas.</p>
+      </div>
+      <BotonGrande icon={ArrowRight} disabled={!valido} onClick={() => onListo(limpio)}>Siguiente</BotonGrande>
+    </div>
+  );
+}
+
+// Selfie con la cámara frontal. La vista va espejada (como un espejo); la foto se guarda derecha.
+function PasoSelfie({ form, onVolver, onListo, enviando, simulada }) {
+  const video = useRef(null);
+  const stream = useRef(null);
+  const [foto, setFoto] = useState(null); // { url, b64 }
+  const [estado, setEstado] = useState('preparando'); // preparando | lista | sin_camara
+
+  const abrirCamara = useCallback(async () => {
+    try {
+      stream.current = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 960 }, height: { ideal: 960 } }, audio: false });
+      if (video.current) { video.current.srcObject = stream.current; await video.current.play().catch(() => {}); }
+      setEstado('lista');
+    } catch {
+      setEstado(simulada ? 'lista' : 'sin_camara');
+    }
+  }, [simulada]);
+
+  useEffect(() => {
+    abrirCamara();
+    return () => stream.current?.getTracks().forEach((t) => t.stop());
+  }, [abrirCamara]);
+
+  function sacar() {
+    const v = video.current;
+    const lienzo = document.createElement('canvas');
+    const w = v?.videoWidth || 480;
+    const h = v?.videoHeight || 480;
+    const escala = Math.min(1, 960 / Math.max(w, h));
+    lienzo.width = Math.round(w * escala);
+    lienzo.height = Math.round(h * escala);
+    const c = lienzo.getContext('2d');
+    if (v?.videoWidth) c.drawImage(v, 0, 0, lienzo.width, lienzo.height);
+    else { c.fillStyle = '#F4F4F6'; c.fillRect(0, 0, lienzo.width, lienzo.height); c.fillStyle = '#8A8F98'; c.font = '28px sans-serif'; c.fillText('Selfie (demo)', 150, 240); }
+    const url = lienzo.toDataURL('image/jpeg', 0.85);
+    setFoto({ url, b64: url.split(',')[1] });
+  }
+
+  if (estado === 'sin_camara') {
+    return (
+      <div className="rounded-2xl border border-mal/30 bg-mal-bg p-5 text-sm text-tx">
+        <AlertTriangle className="w-5 h-5 text-mal mb-2" />
+        No se pudo usar la cámara frontal. Revisá que el navegador tenga permiso de cámara y volvé a intentar.
+        <div className="mt-3"><BotonGrande variante="secundario" icon={Camera} onClick={abrirCamara}>Reintentar</BotonGrande></div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="bg-white rounded-2xl border border-borde p-5">
+        <div className="text-xs text-muted font-bold uppercase">Paso 2 de 2 · Identificación</div>
+        <div className="text-lg font-bold text-tx mt-0.5">Sacate una selfie</div>
+        <p className="text-sm text-tx2 mt-1">Que se vea bien tu cara. Al confirmarla empieza a correr el tiempo del formulario.</p>
+      </div>
+      <div className="relative mx-auto w-full max-w-sm aspect-square rounded-full overflow-hidden bg-tx">
+        <video ref={video} playsInline muted className={`w-full h-full object-cover -scale-x-100 ${foto ? 'hidden' : ''}`} />
+        {foto && <img src={foto.url} alt="Selfie" className="w-full h-full object-cover" />}
+        {estado === 'preparando' && <div className="absolute inset-0 flex items-center justify-center"><Loader2 className="w-8 h-8 text-white girar" /></div>}
+        {simulada && !stream.current && !foto && <div className="absolute inset-0 flex flex-col items-center justify-center text-white/70 text-sm gap-2"><Camera className="w-8 h-8" />Cámara simulada (demo)</div>}
+      </div>
+      {!foto
+        ? <BotonGrande icon={Camera} disabled={estado !== 'lista'} onClick={sacar}>Sacar foto</BotonGrande>
+        : (
+          <div className="grid grid-cols-2 gap-3">
+            <BotonGrande variante="secundario" icon={RotateCcw} disabled={enviando} onClick={() => setFoto(null)}>Sacar otra</BotonGrande>
+            <BotonGrande icon={enviando ? Loader2 : CheckCircle2} disabled={enviando} onClick={() => onListo(foto.b64)}>{enviando ? 'Guardando…' : 'Usar esta foto'}</BotonGrande>
+          </div>
+        )}
+      <button type="button" className="w-full text-sm text-muted py-1" disabled={enviando} onClick={onVolver}>Volver a cargar el DNI</button>
+    </div>
+  );
+}
+
 /* ---------------- Página ---------------- */
 export default function Tablet() {
   const { token } = useParams();
   const demo = token === 'demo';
   const [form, setForm] = useState(null);
   const [error, setError] = useState(null);
-  const [paso, setPaso] = useState('inicio'); // inicio | toma | enviando | fin | cancelado
+  const [paso, setPaso] = useState('dni'); // dni | selfie | toma | enviando | fin | cancelado
+  const [dni, setDni] = useState('');
+  const [identificando, setIdentificando] = useState(false);
   const [indice, setIndice] = useState(0);
   const [cancelar, setCancelar] = useState(false);
   const [aviso, setAviso] = useState(null);
@@ -277,8 +381,12 @@ export default function Tablet() {
   useEffect(() => {
     api.abrir(token).then((f) => {
       setForm(f);
-      const i = f.tomas.findIndex((t) => !t.hecha);
-      if (i > 0) { setIndice(i); setPaso('toma'); }
+      // Si ya se identificó (por ejemplo, se recargó la tablet), sigue en la primera toma sin hacer.
+      if (f.identificado) {
+        const i = f.tomas.findIndex((t) => !t.hecha);
+        setIndice(Math.max(0, i));
+        setPaso('toma');
+      }
     }).catch((e) => setError(e.message));
   }, [token]);
 
@@ -305,6 +413,23 @@ export default function Tablet() {
       setAviso(`No se pudo enviar la toma: ${e.message}`);
     }
     if (indice + 1 < form.tomas.length) { setIndice(indice + 1); setPaso('toma'); } else { await finalizar(); }
+  }
+
+  // DNI + selfie: el servidor guarda la selfie y arranca el reloj. Después va directo a la primera toma.
+  async function identificarse(b64) {
+    setIdentificando(true);
+    setAviso(null);
+    try {
+      const f = await api.identificar({ token, dni, selfie: b64, form });
+      setForm(f);
+      setIndice(0);
+      setPaso('toma');
+    } catch (e) {
+      setAviso(e.message);
+      if (/DNI/.test(e.message)) setPaso('dni');
+    } finally {
+      setIdentificando(false);
+    }
   }
 
   async function confirmarCancelacion(motivo) {
@@ -352,27 +477,21 @@ export default function Tablet() {
         <Reloj segundos={resto} />
       </div>
 
-      {paso === 'inicio' && (
-        <div className="space-y-4">
-          <div className="bg-white rounded-2xl border border-borde p-5 space-y-3">
-            <p className="text-base text-tx">Vas a grabar <b>{form.tomas.length} tomas</b>. En cada una podés grabar uno o varios videos. Tenés <b>{form.minutos || 10} minutos</b> para terminar y no se puede volver a abrir más tarde.</p>
-            <ul className="text-sm text-tx2 space-y-1.5">
-              {form.tomas.map((t, i) => <li key={t.id} className="flex gap-2"><span className="w-5 h-5 rounded-full bg-marca-bg text-marca text-[11px] font-bold flex items-center justify-center shrink-0">{i + 1}</span>{t.nombre}</li>)}
-            </ul>
-          </div>
-          <div className="bg-marca-bg rounded-2xl border border-marca/20 p-5 text-center">
-            <div className="text-sm text-tx2"><Mic className="inline w-4 h-4 mr-1 -mt-0.5" />Al empezar cada video, decí en voz alta este código:</div>
-            <div className="text-5xl font-bold text-marca tracking-[.3em] tabular-nums mt-2">{form.codigo}</div>
-          </div>
-          <BotonGrande icon={Camera} onClick={() => setPaso('toma')}>Empezar</BotonGrande>
-        </div>
-      )}
+      {['dni', 'selfie'].includes(paso) && aviso && <div className="rounded-xl bg-mal-bg border border-mal/30 px-3 py-2 text-sm text-tx mb-4">{aviso}</div>}
+      {paso === 'dni' && <PasoDni form={form} valor={dni} onListo={(v) => { setDni(v); setAviso(null); setPaso('selfie'); }} />}
+      {paso === 'selfie' && <PasoSelfie form={form} enviando={identificando} simulada={demo} onVolver={() => setPaso('dni')} onListo={identificarse} />}
 
       {(paso === 'toma' || paso === 'enviando') && (
         <div className="space-y-4">
           <div className="flex gap-1.5">
             {form.tomas.map((t, i) => <div key={t.id} className={`h-1.5 flex-1 rounded-full ${i < indice ? 'bg-ok' : i === indice ? 'bg-marca' : 'bg-borde'}`} />)}
           </div>
+          {indice === 0 && paso === 'toma' && (
+            <div className="bg-marca-bg rounded-2xl border border-marca/20 p-4 flex items-center justify-between gap-3">
+              <div className="text-sm text-tx2"><Mic className="inline w-4 h-4 mr-1 -mt-0.5" />Al empezar cada video, decí en voz alta este código:</div>
+              <div className="text-3xl font-bold text-marca tracking-[.25em] tabular-nums">{form.codigo}</div>
+            </div>
+          )}
           <div className="bg-white rounded-2xl border border-borde p-5">
             <div className="text-xs text-muted font-bold uppercase">Toma {indice + 1} de {form.tomas.length}</div>
             <div className="text-lg font-bold text-tx mt-0.5">{toma.nombre}</div>
