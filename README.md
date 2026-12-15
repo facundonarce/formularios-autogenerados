@@ -7,7 +7,7 @@ evaluadas por IA, y un panel para seguir puntajes, reenviar formularios y revisa
 - **Backend:** funciones serverless de Vercel · `api/`
 - **Base de datos:** Google Sheets (una pestaña por tabla) · `api/_lib/sheets.js`
 - **Videos:** Google Drive, en una carpeta de una unidad compartida (la tablet sube en partes de 2,5 MB vía `/api/upload`)
-- **IA:** Gemini, que analiza el video completo (imagen + audio del código) · `api/_lib/gemini.js`
+- **IA:** Gemini, que analiza el video completo · `api/_lib/gemini.js`
 - **Avisos:** pantalla fija en la tablet de cada tienda (`/t/<clave>`) que suena cuando llega un formulario. El bot de Slack (`api/_lib/slack.js`) queda listo para la etapa 2: sin `SLACK_BOT_TOKEN` no manda nada.
 - **Lógica compartida y testeada:** puntaje, sorteo de tomas, franjas y zonas horarias · `shared/`
 
@@ -50,19 +50,22 @@ tests/                 node --test (lógica + servicio con Sheet en memoria)
    de las franjas 10–11 o 14–15 (hora local), dejando 25 min para que todo entre en la franja. No repite el día
    de la semana anterior ni manda dos con menos de 2 días. Una vez por mes programa el relevamiento mensual.
 2. **Envío:** a la hora sorteada recién se eligen las tomas (T3 casi siempre; el resto ponderado por las fallas de la
-   tienda), los productos de T3, el código de 4 dígitos y el token. La pantalla de espera de la tablet lo detecta
+   tienda), los productos de T3 y el token. La pantalla de espera de la tablet lo detecta
    (consulta cada 60 s), suena y muestra "Empezar ahora". En la etapa 2 se suma el aviso por Slack.
 3. **Tablet:** 15 min para abrir (recordatorio a los 10). Al abrir el link: (1) DNI, (2) selfie con la cámara frontal
    (se guarda en Drive) y (3) directo a las tomas: recién ahí empiezan los 15 min para completar. Si en 15 min desde
    que se abrió no se carga el DNI y la selfie, queda "vencido" y se puede reenviar.
    Cada video hasta 2 min (se corta solo). Solo cámara en vivo, sin galería.
    En cada toma se pueden grabar uno o varios videos (hasta 6), sin duración mínima; se pueden mirar y borrar
-   antes de enviar. Cada video empieza con el código dicho en voz alta. La vista de la cámara respeta la orientación
+   antes de enviar. La vista de la cámara respeta la orientación
    real (vertical u horizontal) y muestra el cuadro completo, igual a lo que se graba.
 4. **IA:** la tablet sube los videos y sigue con la próxima toma sin esperar. Gemini evalúa en segundo plano todos los
    videos de la toma juntos, con sus preguntas (`waitUntil` de Vercel). Si se corta o falla, la tarea programada la
    retoma a los 3 minutos y reintenta hasta 6 veces; también está el botón "Reevaluar con IA" del panel.
-   Respuestas con confianza < 70 o con código no escuchado quedan "pendientes" y no suman hasta que alguien las revisa.
+   Respuestas con confianza < 70 quedan "pendientes" y no suman hasta que alguien las revisa.
+   El prompt pide marcar una incidencia solo si se ve con claridad (ante reflejos, distancia o dudas, no se marca) y
+   recibe la duración de cada video; un segundo que se pasa del largo del video se descarta.
+   Preguntas con `tratamiento = excluida` en el Sheet quedan fuera de la auditoría: no se le piden a la IA ni suman.
    **Capturas:** por cada incidencia la función saca con ffmpeg (paquete `ffmpeg-static`) el cuadro del video en el
    segundo que marcó la IA, lo guarda como JPG en la misma carpeta de Drive y anota su id en `Respuestas.captura`.
    El panel las muestra como miniatura en el motivo (tocándola se ve en grande) vía `GET /api/captura?respuesta=<id>`;

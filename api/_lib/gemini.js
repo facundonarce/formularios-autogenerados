@@ -11,20 +11,26 @@ function opcionesDe(p) {
   return p.tipo_respuesta === 'escala' ? ['Buena', 'Regular', 'Mala', 'No se puede relevar'] : ['Si', 'No', 'No se puede relevar'];
 }
 
-export function armarPrompt({ toma, preguntas, productos, codigo, tienda, cantidad = 1 }) {
+export function armarPrompt({ toma, preguntas, productos, tienda, cantidad = 1, duraciones = [] }) {
   const lista = preguntas.map((p) => {
     const esperada = p.tipo_respuesta === 'escala' ? 'Buena' : (p.positivo === 'SI' ? 'Si' : 'No');
     return `- [${p.num}] ${p.texto}\n  Opciones: ${opcionesDe(p).join(' / ')}. Respuesta esperada si todo está bien: ${esperada}.\n  Ejemplo de incidencia: "${p.texto_incidencia}"`;
   }).join('\n');
-  return `Sos auditor de tiendas de Carestino (productos para bebés). Evaluás un video grabado en vivo por el encargado de "${tienda.nombre}".
+  const durs = duraciones.filter((d) => Number(d) > 0);
+  const duracion = durs.length
+    ? (cantidad > 1 ? durs.map((d, i) => `video ${i + 1}: ${d} s`).join(', ') : `${durs[0]} s`)
+    : '';
+  return `Sos auditor de tiendas de Carestino (productos para bebés). Evaluás ${cantidad > 1 ? 'videos grabados' : 'un video grabado'} en vivo por el encargado de "${tienda.nombre}".
 
 Toma: ${toma.nombre}. Instrucción que recibió el encargado: "${toma.instruccion}"
 ${productos?.length && toma.id === 'T3' ? `Productos que debía mostrar: ${productos.join('; ')}.` : ''}
-${cantidad > 1 ? `Recibís ${cantidad} videos de esta misma toma, en el orden en que se grabaron (video 1, video 2, ...). Evaluá la toma considerando todos juntos.\n` : ''}
-1) Al comienzo ${cantidad > 1 ? 'de cada video' : 'del video'} el encargado debe decir en voz alta el código ${codigo}. Indicá qué código escuchaste.
-2) Respondé cada pregunta SOLO con lo que se ve o escucha en ${cantidad > 1 ? 'los videos' : 'el video'}. Si algo no se llega a ver con claridad, respondé "No se puede relevar". No supongas.
-3) Sé estricto como un auditor externo: polvo visible, productos mal plegados, cintos sueltos, cajas abolladas o cosas fuera de lugar son incidencias.
-4) confianza: 0 a 100. motivo: una frase corta y concreta. segundo: segundo del video donde se ve (o -1).${cantidad > 1 ? ' video: número del video donde se ve (1 a ' + cantidad + ').' : ''}
+${cantidad > 1 ? `Recibís ${cantidad} videos de esta misma toma, en el orden en que se grabaron (video 1, video 2, ...). Evaluá la toma considerando todos juntos.\n` : ''}${duracion ? `Duración: ${duracion}.\n` : ''}
+Reglas:
+1) Respondé cada pregunta SOLO con lo que se ve con claridad en ${cantidad > 1 ? 'los videos' : 'el video'}. No supongas ni completes lo que no se ve: por ejemplo, no describas el pantalón o el calzado si la toma no los muestra.
+2) Marcá una incidencia SOLO cuando el problema se ve claramente y no tiene otra explicación. Si hay dudas (reflejos del vidrio, distancia, poca luz, imagen movida o algo que podría ser otra cosa), NO es incidencia: si el sector se ve, respondé la opción esperada; si no se llega a ver, respondé "No se puede relevar".
+3) Ejemplos de lo que NO alcanza para marcar incidencia: un brillo o reflejo en la vidriera que "parece" un film o un plástico; una sombra o un tono más oscuro en un inodoro o un piso que "parece" una mancha; un objeto que no se distingue bien sobre las cajas. Sí son incidencias cuando se ven sin dudas: una caja abollada o rota, un cinturón o arnés desabrochado, un producto sin precio, suciedad o polvo evidentes.
+4) Si un mismo problema afecta a varias preguntas, marcalo en cada una que corresponda.
+5) motivo: una frase corta y concreta de lo que se ve. confianza: 0 a 100 (bajala si hay dudas). segundo: segundo del video donde se ve${duracion ? ', dentro de la duración del video' : ''} (o -1).${cantidad > 1 ? ' video: número del video donde se ve (1 a ' + cantidad + ').' : ''}
 
 Preguntas:
 ${lista}`;
@@ -33,7 +39,6 @@ ${lista}`;
 const SCHEMA = {
   type: 'OBJECT',
   properties: {
-    codigo_escuchado: { type: 'STRING' },
     respuestas: {
       type: 'ARRAY',
       items: {
@@ -50,7 +55,7 @@ const SCHEMA = {
       },
     },
   },
-  required: ['codigo_escuchado', 'respuestas'],
+  required: ['respuestas'],
 };
 
 async function subirArchivo(bytes, mime, key) {

@@ -131,7 +131,7 @@ export const PREGUNTAS = [
   "positivo": "SI",
   "tipo_respuesta": "sino",
   "aplica_a": "ambos",
-  "tratamiento": "azar",
+  "tratamiento": "excluida",
   "toma": "T1",
   "incumplimiento_2026": 0.011,
   "texto_incidencia": "La vidriera posee cartelería que no corresponde (medios de pagos, descuentos en productos, entre otros)"

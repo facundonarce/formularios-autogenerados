@@ -5,7 +5,7 @@ import { Card, CardTitle, Tabla, Toolbar, Selector, Buscador, Badge, Guion } fro
 import { pct } from '../lib/format.js';
 import { MODULOS, PESOS } from '../../shared/catalog.js';
 
-const TRAT = { azar: ['Al azar', 'marca'], mensual: ['Mensual', 'medio'], camaras: ['Cámaras', 'neutro'], declarativa: ['Declarativa', 'neutro'] };
+const TRAT = { azar: ['Al azar', 'marca'], mensual: ['Mensual', 'medio'], camaras: ['Cámaras', 'neutro'], declarativa: ['Declarativa', 'neutro'], excluida: ['Fuera de la auditoría', 'neutro'] };
 
 export default function Preguntas() {
   const { data } = useDatos();

@@ -36,7 +36,7 @@ export function calcularPuntaje(respuestas, preguntasPorNum, tipoTienda) {
   const mod = Object.fromEntries(MODULOS.map((m) => [m, { enJuego: 0, descuento: 0, incidencias: 0, evaluadas: 0 }]));
   for (const row of respuestas) {
     const p = preguntasPorNum[Number(row.pregunta)];
-    if (!p || !mod[p.modulo] || !aplicaATienda(p, tipoTienda)) continue;
+    if (!p || !mod[p.modulo] || p.tratamiento === 'excluida' || !aplicaATienda(p, tipoTienda)) continue; // 'excluida': fuera de la auditoría
     const r = respuestaVigente(row);
     if (r == null || !String(r).trim() || norm(r) === NO_RELEVABLE) continue;
     const peso = PESOS[p.impacto] || 0;
@@ -60,7 +60,8 @@ export function calcularPuntaje(respuestas, preguntasPorNum, tipoTienda) {
 export function puntajesMaximos(preguntas, tipoTienda) {
   const out = Object.fromEntries(MODULOS.map((m) => [m, 0]));
   for (const p of preguntas) {
-    if (p.tratamiento === 'camaras' || !aplicaATienda(p, tipoTienda)) continue;
+    // 'camaras' se evalúa aparte; 'excluida' quedó fuera de la auditoría (no suma, tampoco en formularios viejos).
+    if (p.tratamiento === 'camaras' || p.tratamiento === 'excluida' || !aplicaATienda(p, tipoTienda)) continue;
     out[p.modulo] = Math.round(((out[p.modulo] || 0) + (PESOS[p.impacto] || 0)) * 10) / 10;
   }
   return out;

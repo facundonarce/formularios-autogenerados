@@ -127,7 +127,7 @@ export default function DetalleFormulario({ form, onCerrar }) {
         const ev = evs[0];
         const segs = evs.reduce((acc, e) => acc + (Number(e.segundos) || 0), 0);
         const analizando = evs.length > 0 && evs.every((e) => !e.evaluado_at && !e.error);
-        const resp = form.respuestas.filter((r) => d.preguntaPorNum[Number(r.pregunta)]?.toma === tid);
+        const resp = form.respuestas.filter((r) => d.preguntaPorNum[Number(r.pregunta)]?.toma === tid && d.preguntaPorNum[Number(r.pregunta)]?.tratamiento !== 'excluida');
         return (
           <Card key={tid}>
             <CardTitle icon={Video} extra={ev ? (
@@ -135,7 +135,6 @@ export default function DetalleFormulario({ form, onCerrar }) {
                 {evs.length > 1 && <span>{evs.length} videos</span>}
                 <span className="tabular-nums">{segs}s</span>
                 {analizando && <Badge tono="medio"><Loader2 className="w-3 h-3 mr-0.5 girar" />Analizando con IA</Badge>}
-                {ev.codigo_ok && <span className="inline-flex items-center gap-1"><Mic className="w-3 h-3" />Código {ev.codigo_ok === 'SI' ? <CheckCircle2 className="w-3.5 h-3.5 text-ok" /> : <AlertTriangle className="w-3.5 h-3.5 text-mal" />}</span>}
               </span>
             ) : <Badge tono={form.estado === 'completado' ? 'mal' : 'neutro'}>{sinEvidencia}</Badge>}>{tid} · {toma.nombre}</CardTitle>
             {evs.some((e) => e.url) ? (

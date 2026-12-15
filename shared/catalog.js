@@ -12,7 +12,7 @@ export const TOMAS = [
   { id: 'T4', nombre: 'Sector caja', tipo: 'semanal', medio: 'video', segundos_min: 15,
     instruccion: 'Grabá la caja de frente y el mostrador completo, incluyendo los planes de financiación visibles.' },
   { id: 'T5', nombre: 'Equipo', tipo: 'semanal', medio: 'video', segundos_min: 15,
-    instruccion: 'Filmá de cerca tu credencial, que se lea bien, y que se vea también el uniforme. No hace falta enfocar la cara.' },
+    instruccion: 'Filmá de cerca, una por una, las credenciales de todos los empleados que estén en la tienda en este momento, incluida la tuya. Que cada credencial se lea bien y que se vea también el uniforme. No hace falta enfocar la cara.' },
   { id: 'T6', nombre: 'Depósito', tipo: 'semanal', medio: 'video', segundos_min: 30,
     instruccion: 'Recorré los pasillos y estanterías del depósito, acercándote a las etiquetas de las cajas. Mostrá también las escaleras y el sector de insumos.' },
   { id: 'T7', nombre: 'Baño', tipo: 'semanal', medio: 'video', segundos_min: 15,

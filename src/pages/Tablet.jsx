@@ -2,7 +2,7 @@
 // temporizador y opción de cancelar si entra un cliente. No permite subir archivos de la galería.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { Camera, Circle, Square, Send, CheckCircle2, AlertTriangle, Timer, Mic, UserRound, Loader2, Plus, Trash2, Video, X, RotateCcw, ArrowRight } from 'lucide-react';
+import { Camera, Circle, Square, Send, CheckCircle2, AlertTriangle, Timer, UserRound, Loader2, Plus, Trash2, Video, X, RotateCcw, ArrowRight } from 'lucide-react';
 import { api } from '../lib/api.js';
 
 function elegirMime() {
@@ -66,7 +66,7 @@ function estiloCaja(aspecto) {
   return { aspectRatio: aspecto || 16 / 9, maxHeight: '62vh' };
 }
 
-function Grabadora({ codigo, onListo, simulada, maxSeg = 120 }) {
+function Grabadora({ onListo, simulada, maxSeg = 120 }) {
   const video = useRef(null);
   const stream = useRef(null);
   const rec = useRef(null);
@@ -214,11 +214,6 @@ function Grabadora({ codigo, onListo, simulada, maxSeg = 120 }) {
             </div>
             {maxSeg - seg <= 15 && (
               <div className="absolute top-3 right-3 bg-tx/75 text-white rounded-lg px-2.5 py-1 text-xs font-bold tabular-nums">Se corta en {Math.max(0, maxSeg - seg)}s</div>
-            )}
-            {seg < 4 && (
-              <div className="absolute inset-x-0 bottom-0 bg-tx/70 text-white text-center py-3 text-lg font-bold">
-                <Mic className="inline w-5 h-5 mr-1.5 -mt-1" />Decí en voz alta: <span className="tabular-nums tracking-widest text-marca-bg">{codigo}</span>
-              </div>
             )}
           </>
         )}
@@ -486,12 +481,6 @@ export default function Tablet() {
           <div className="flex gap-1.5">
             {form.tomas.map((t, i) => <div key={t.id} className={`h-1.5 flex-1 rounded-full ${i < indice ? 'bg-ok' : i === indice ? 'bg-marca' : 'bg-borde'}`} />)}
           </div>
-          {indice === 0 && paso === 'toma' && (
-            <div className="bg-marca-bg rounded-2xl border border-marca/20 p-4 flex items-center justify-between gap-3">
-              <div className="text-sm text-tx2"><Mic className="inline w-4 h-4 mr-1 -mt-0.5" />Al empezar cada video, decí en voz alta este código:</div>
-              <div className="text-3xl font-bold text-marca tracking-[.25em] tabular-nums">{form.codigo}</div>
-            </div>
-          )}
           <div className="bg-white rounded-2xl border border-borde p-5">
             <div className="text-xs text-muted font-bold uppercase">Toma {indice + 1} de {form.tomas.length}</div>
             <div className="text-lg font-bold text-tx mt-0.5">{toma.nombre}</div>
@@ -501,7 +490,7 @@ export default function Tablet() {
                 {form.productos.map((p, i) => <li key={p} className="text-sm text-tx bg-sec rounded-xl px-3 py-2"><b className="text-marca mr-1.5">{i + 1}.</b>{p}</li>)}
               </ol>
             )}
-            <p className="text-[11px] text-muted mt-3">Podés grabar uno o varios videos de hasta {(form.max_video_seg || 120) >= 60 ? `${Math.round((form.max_video_seg || 120) / 6) / 10} min` : `${form.max_video_seg} s`}. Al empezar cada uno, decí el código: <b className="tabular-nums text-tx">{form.codigo}</b></p>
+            <p className="text-[11px] text-muted mt-3">Podés grabar uno o varios videos de hasta {(form.max_video_seg || 120) >= 60 ? `${Math.round((form.max_video_seg || 120) / 6) / 10} min` : `${form.max_video_seg} s`}.</p>
           </div>
           {aviso && <div className="rounded-xl bg-medio-bg border border-medio/30 px-3 py-2 text-sm text-tx2">{aviso}</div>}
           {paso === 'enviando'
@@ -513,7 +502,7 @@ export default function Tablet() {
                 <span className="text-[11px] text-muted">No cierres esta pantalla.</span>
               </div>
             )
-            : <Grabadora key={toma.id} codigo={form.codigo} maxSeg={form.max_video_seg || 120} onListo={enviarToma} simulada={token === 'demo'} />}
+            : <Grabadora key={toma.id} maxSeg={form.max_video_seg || 120} onListo={enviarToma} simulada={token === 'demo'} />}
         </div>
       )}
 

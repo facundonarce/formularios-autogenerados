@@ -25,12 +25,13 @@ mock.module('../api/_lib/sheets.js', {
   },
 });
 const llamadasGemini = [];
+const llamadasDuraciones = [];
 mock.module('../api/_lib/gemini.js', {
   namedExports: {
-    evaluarToma: async ({ videos, preguntas, codigo }) => {
+    evaluarToma: async ({ videos, preguntas, duraciones }) => {
+      llamadasDuraciones.push(duraciones);
       llamadasGemini.push({ videos: videos.length });
       return {
-        codigo_escuchado: codigo,
         respuestas: preguntas.map((p, i) => ({ pregunta: p.num, respuesta: p.tipo_respuesta === 'escala' ? (i === 0 ? 'Regular' : 'Buena') : (i === 0) === (String(p.positivo).toUpperCase() === 'SI') ? 'No' : 'Si', confianza: i === 1 ? 50 : 90, motivo: 'x', segundo: 3, video: videos.length })),
       };
     },
@@ -124,7 +125,8 @@ test('despacho, apertura, toma, cierre y puntaje', async () => {
   // La evaluación corre después (en Vercel, con waitUntil).
   const ev = await s.evaluarTomaPendiente(f.id, toma);
   assert.equal(ev.ok, true);
-  assert.equal(db.Evidencias[0].codigo_ok, 'SI');
+  // Sin código: la revisión depende solo de la confianza.
+  assert.equal(db.Evidencias[0].codigo_ok, undefined);
   assert.ok(db.Evidencias[0].evaluado_at);
   const resp = db.Respuestas.filter((x) => x.formulario_id === f.id);
   assert.ok(resp.length > 0);
@@ -158,7 +160,8 @@ test('despacho, apertura, toma, cierre y puntaje', async () => {
   await s.evaluarTomaPendiente(f.id, toma2);
   assert.equal(llamadasGemini.length, antes + 1);
   assert.equal(llamadasGemini.at(-1).videos, 2);
-  assert.ok(evs2.every((e) => e.evaluado_at && e.codigo_ok === 'SI'));
+  assert.ok(evs2.every((e) => e.evaluado_at));
+  assert.deepEqual(llamadasDuraciones.at(-1), [12, 40]);
   assert.ok(db.Respuestas.some((x) => x.formulario_id === f.id && String(x.motivo).startsWith('Video 2:')));
   await assert.rejects(() => s.registrarToma({ token: f.token, toma: p.tomas[2].id, archivos: [] }), /Falta el video/);
 

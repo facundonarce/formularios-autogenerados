@@ -363,31 +363,40 @@ function agrupar(evidencias) {
   return [...g.values()];
 }
 
+// La IA a veces da un segundo que se pasa del largo del video: en ese caso no se usa (sin segundo ni captura).
+function segundoValido(x, evs) {
+  const seg = Number(x.segundo);
+  if (!Number.isFinite(seg) || seg < 0) return -1;
+  const ev = evs[(Number(x.video) || 1) - 1] || evs[0];
+  const dur = Number(ev?.segundos);
+  return dur > 0 && seg > dur + 1 ? -1 : Math.round(seg);
+}
+
 // Evalúa (o reevalúa) todos los videos de una toma juntos y carga sus respuestas.
 // Si falla, deja el error con el número de intento en cada clip de la toma.
 async function evaluarGrupo(ctx, f, evs) {
   const tienda = tiendaDe(ctx, f.tienda_id);
   const toma = evs[0].toma;
   const tomaDef = ctx.tomas.find((t) => t.id === toma) || { id: toma, nombre: toma, instruccion: '' };
-  const preguntas = ctx.preguntas.filter((p) => p.toma === toma && aplicaATienda(p, tienda.tipo));
+  // Las preguntas "excluida" (fuera de la auditoría) no se mandan a la IA.
+  const preguntas = ctx.preguntas.filter((p) => p.toma === toma && p.tratamiento !== 'excluida' && aplicaATienda(p, tienda.tipo));
   const umbral = Number(ctx.config.umbral_confianza);
   try {
     const videos = [];
     for (const ev of evs) videos.push(await descargar(ev.archivo_id));
-    const r = await evaluarToma({ videos, toma: tomaDef, preguntas, productos: parseJson(f.productos, []), codigo: f.codigo, tienda });
-    const codigoOk = String(r.codigo_escuchado || '').replace(/\D/g, '') === String(f.codigo) ? 'SI' : 'NO';
+    const duraciones = evs.map((ev) => Number(ev.segundos) || 0);
+    const r = await evaluarToma({ videos, duraciones, toma: tomaDef, preguntas, productos: parseJson(f.productos, []), tienda });
     const filas = r.respuestas.map((x) => ({
       id: nuevoId('R'), formulario_id: f.id, tienda_id: tienda.id, fecha: evs[0].creado_at || iso(new Date()),
       pregunta: x.pregunta, respuesta: x.respuesta, confianza: x.confianza,
       motivo: evs.length > 1 && Number(x.video) > 0 ? `Video ${x.video}: ${x.motivo}` : x.motivo,
-      segundo: x.segundo ?? -1,
-      // Si el código no coincide, todo va a revisión.
-      revision: Number(x.confianza) < umbral || codigoOk === 'NO' ? 'pendiente' : 'ok',
+      segundo: segundoValido(x, evs),
+      revision: Number(x.confianza) < umbral ? 'pendiente' : 'ok',
     }));
     await capturarIncidencias(filas, preguntas, (fila) => videos[videoDelMotivo(fila.motivo) - 1] || videos[0], f, toma);
     await agregarFilas('Respuestas', filas);
     const cuando = iso(new Date());
-    await actualizarFilas('Evidencias', evs.map((ev) => ({ _row: ev._row, error: '', codigo_ok: codigoOk, evaluado_at: cuando })));
+    await actualizarFilas('Evidencias', evs.map((ev) => ({ _row: ev._row, error: '', evaluado_at: cuando })));
     return { ok: true };
   } catch (e) {
     const msg = String(e.message).replace(/^\[\d+\]\s*/, '');
@@ -555,7 +564,7 @@ export async function armarDatosReporte(ctx, f, { imagenes = true } = {}) {
     const def = ctx.tomas.find((t) => t.id === tid) || { id: tid, nombre: tid };
     const evs = ctx.evidencias.filter((e) => e.formulario_id === f.id && e.toma === tid);
     const filas = [];
-    for (const r of resp.filter((x) => porNum[Number(x.pregunta)]?.toma === tid).sort((a, b) => Number(a.pregunta) - Number(b.pregunta))) {
+    for (const r of resp.filter((x) => porNum[Number(x.pregunta)]?.toma === tid && porNum[Number(x.pregunta)]?.tratamiento !== 'excluida').sort((a, b) => Number(a.pregunta) - Number(b.pregunta))) {
       const p = porNum[Number(r.pregunta)];
       const ia = chipRespuesta(p, r.respuesta);
       const pendiente = r.revision === 'pendiente';
@@ -578,10 +587,9 @@ export async function armarDatosReporte(ctx, f, { imagenes = true } = {}) {
       videos.push({ texto: `Video ${i + 1}${e.segundos ? ` (${e.segundos}s)` : ''}`, url: linkPublico(e.archivo_id), publico });
     }
     const segs = evs.reduce((a, e) => a + (Number(e.segundos) || 0), 0);
-    const codigo = evs.find((e) => e.codigo_ok)?.codigo_ok;
     const resumen = !evs.length
       ? (duro >= Number(ctx.config.ventana_completar_min) - 0.2 ? 'No se grabó: se terminó el tiempo' : 'No se grabó')
-      : `${evs.length > 1 ? `${evs.length} videos · ` : ''}${segs}s${codigo ? ` · código ${codigo === 'SI' ? 'OK' : 'no escuchado'}` : ''}`;
+      : `${evs.length > 1 ? `${evs.length} videos · ` : ''}${segs}s`;
     tomas.push({
       id: tid, nombre: def.nombre, resumen, estadoColor: evs.length ? '' : 'mal', filas, videos,
       vacio: evs.length ? (evs.some((e) => e.error) ? 'La IA no pudo evaluar esta toma. Se puede reevaluar desde el panel.' : 'Sin respuestas de la IA.') : 'No hay videos de esta toma.',
