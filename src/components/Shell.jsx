@@ -29,7 +29,7 @@ function Sidebar({ abierto, cerrar }) {
   const { data, d, cargando } = useDatos();
   const { salir, demo } = useAuth();
   const u = data?.usuario;
-  const badges = { reenvios: d?.pendientesReenvio.length, revision: (d?.respuestasPendientes.length || 0) + (d?.crucesPendientes.length || 0) };
+  const badges = { reenvios: (d?.pendientesReenvio.length || 0) + (d?.incompletos.length || 0), revision: (d?.respuestasPendientes.length || 0) + (d?.crucesPendientes.length || 0) };
   return (
     <aside className={`fixed lg:static inset-y-0 left-0 z-40 h-screen w-64 shrink-0 bg-white border-r border-borde flex flex-col transition-transform ${abierto ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}>
       <div className="px-5 pt-5 pb-4">

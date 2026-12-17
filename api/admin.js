@@ -4,12 +4,13 @@
 //   POST /api/admin { accion: 'no_realizado', formulario }                            (admin, responsable)
 //   POST /api/admin { accion: 'revisar', respuesta, valor }                           (admin, responsable)
 //   POST /api/admin { accion: 'reevaluar', formulario }                               (admin, responsable)
+//   POST /api/admin { accion: 'reenviar_pendientes', formulario }                     (admin, responsable) — manda solo las tomas que faltaron
 //   POST /api/admin { accion: 'reporte_slack', formulario }                           (admin, responsable) — manda (o reenvía) el PDF
 //   POST /api/admin { accion: 'cruce', formulario, coincide }                         (admin)
 //   POST /api/admin { accion: 'programar_ahora', tienda, tipo }                       (admin) — prueba manual
 import { json, bodyDe, manejar, error, appUrl } from './_lib/http.js';
 import { usuarioDesde, exigirRol } from './_lib/auth.js';
-import { cargar, dataset, reenviar, marcarNoRealizado, revisar, registrarCruce, nuevoFormulario, despachar, reevaluar, enviarReporteManual } from './_lib/servicio.js';
+import { cargar, dataset, reenviar, marcarNoRealizado, revisar, registrarCruce, nuevoFormulario, despachar, reevaluar, enviarReporteManual, reenviarPendientes } from './_lib/servicio.js';
 import { agregarFilas, leerTablas } from './_lib/sheets.js';
 
 export default manejar(async (req, res) => {
@@ -30,6 +31,9 @@ export default manejar(async (req, res) => {
     case 'revisar':
       exigirRol(usuario, 'admin', 'responsable');
       return json(res, 200, await revisar(ctx, b.respuesta, b.valor, usuario));
+    case 'reenviar_pendientes':
+      exigirRol(usuario, 'admin', 'responsable');
+      return json(res, 200, await reenviarPendientes(ctx, b.formulario, usuario, appUrl(req)));
     case 'reporte_slack':
       exigirRol(usuario, 'admin', 'responsable');
       return json(res, 200, await enviarReporteManual(ctx, b.formulario, usuario));

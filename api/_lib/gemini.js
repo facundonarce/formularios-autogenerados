@@ -11,10 +11,11 @@ function opcionesDe(p) {
   return p.tipo_respuesta === 'escala' ? ['Buena', 'Regular', 'Mala', 'No se puede relevar'] : ['Si', 'No', 'No se puede relevar'];
 }
 
-export function armarPrompt({ toma, preguntas, productos, tienda, cantidad = 1, duraciones = [] }) {
+export function armarPrompt({ toma, preguntas, productos, tienda, cantidad = 1, duraciones = [], mostrar = [] }) {
   const lista = preguntas.map((p) => {
     const esperada = p.tipo_respuesta === 'escala' ? 'Buena' : (p.positivo === 'SI' ? 'Si' : 'No');
-    return `- [${p.num}] ${p.texto}\n  Opciones: ${opcionesDe(p).join(' / ')}. Respuesta esperada si todo está bien: ${esperada}.\n  Ejemplo de incidencia: "${p.texto_incidencia}"`;
+    const criterio = String(p.criterio || '').trim();
+    return `- [${p.num}] ${p.texto}\n  Opciones: ${opcionesDe(p).join(' / ')}. Respuesta esperada si todo está bien: ${esperada}.\n  Ejemplo de incidencia: "${p.texto_incidencia}"${criterio ? `\n  Criterio: ${criterio}` : ''}`;
   }).join('\n');
   const durs = duraciones.filter((d) => Number(d) > 0);
   const duracion = durs.length
@@ -23,14 +24,17 @@ export function armarPrompt({ toma, preguntas, productos, tienda, cantidad = 1, 
   return `Sos auditor de tiendas de Carestino (productos para bebés). Evaluás ${cantidad > 1 ? 'videos grabados' : 'un video grabado'} en vivo por el encargado de "${tienda.nombre}".
 
 Toma: ${toma.nombre}. Instrucción que recibió el encargado: "${toma.instruccion}"
-${productos?.length && toma.id === 'T3' ? `Productos que debía mostrar: ${productos.join('; ')}.` : ''}
+${productos?.length && toma.id === 'T3' ? `Productos solicitados (tenía que mostrar todos): ${productos.join('; ')}.` : ''}
+${mostrar?.length ? `Lista de lo que el encargado tenía que mostrar (la vio en la pantalla antes de grabar):\n${mostrar.map((m) => `  - ${m}`).join('\n')}` : ''}
 ${cantidad > 1 ? `Recibís ${cantidad} videos de esta misma toma, en el orden en que se grabaron (video 1, video 2, ...). Evaluá la toma considerando todos juntos.\n` : ''}${duracion ? `Duración: ${duracion}.\n` : ''}
 Reglas:
 1) Respondé cada pregunta SOLO con lo que se ve con claridad en ${cantidad > 1 ? 'los videos' : 'el video'}. No supongas ni completes lo que no se ve: por ejemplo, no describas el pantalón o el calzado si la toma no los muestra.
 2) Marcá una incidencia SOLO cuando el problema se ve claramente y no tiene otra explicación. Si hay dudas (reflejos del vidrio, distancia, poca luz, imagen movida o algo que podría ser otra cosa), NO es incidencia: si el sector se ve, respondé la opción esperada; si no se llega a ver, respondé "No se puede relevar".
 3) Ejemplos de lo que NO alcanza para marcar incidencia: un brillo o reflejo en la vidriera que "parece" un film o un plástico; una sombra o un tono más oscuro en un inodoro o un piso que "parece" una mancha; un objeto que no se distingue bien sobre las cajas. Sí son incidencias cuando se ven sin dudas: una caja abollada o rota, un cinturón o arnés desabrochado, un producto sin precio, suciedad o polvo evidentes.
 4) Si un mismo problema afecta a varias preguntas, marcalo en cada una que corresponda.
-5) motivo: una frase corta y concreta de lo que se ve. confianza: 0 a 100 (bajala si hay dudas). segundo: segundo del video donde se ve${duracion ? ', dentro de la duración del video' : ''} (o -1).${cantidad > 1 ? ' video: número del video donde se ve (1 a ' + cantidad + ').' : ''}
+${mostrar?.length ? `5) Lo de la lista de arriba era obligatorio mostrarlo. Si algo de la lista no aparece en el video, en la pregunta que depende de eso respondé la opción de incidencia y decilo en el motivo ("No se mostró ..."). Esto vale solo para lo que está en la lista; para el resto sigue la regla 2.` : ''}
+6) Si una pregunta tiene "Criterio", seguilo al pie de la letra.
+7) motivo: una frase corta y concreta de lo que se ve. confianza: 0 a 100 (bajala si hay dudas). segundo: segundo del video donde se ve${duracion ? ', dentro de la duración del video' : ''} (o -1).${cantidad > 1 ? ' video: número del video donde se ve (1 a ' + cantidad + ').' : ''}
 
 Preguntas:
 ${lista}`;
@@ -87,7 +91,7 @@ async function subirArchivo(bytes, mime, key) {
 }
 
 // videos: [{ bytes, mime }] con todos los clips de la toma, en orden. (Acepta también { bytes, mime } sueltos.)
-export async function evaluarToma({ videos, bytes, mime, toma, preguntas, productos, codigo, tienda }) {
+export async function evaluarToma({ videos, bytes, mime, toma, preguntas, productos, tienda, duraciones = [], mostrar = [] }) {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error('Falta GEMINI_API_KEY');
   const lista = videos?.length ? videos : [{ bytes, mime }];
@@ -103,7 +107,7 @@ export async function evaluarToma({ videos, bytes, mime, toma, preguntas, produc
   }
 
   const body = JSON.stringify({
-    contents: [{ role: 'user', parts: [...partes, { text: armarPrompt({ toma, preguntas, productos, codigo, tienda, cantidad: lista.length }) }] }],
+    contents: [{ role: 'user', parts: [...partes, { text: armarPrompt({ toma, preguntas, productos, tienda, cantidad: lista.length, duraciones, mostrar }) }] }],
     generationConfig: { temperature: 0.1, responseMimeType: 'application/json', responseSchema: SCHEMA },
   });
   // Reintentos: hasta 3 intentos por modelo con espera creciente si Gemini está saturado.

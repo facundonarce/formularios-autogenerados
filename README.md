@@ -56,6 +56,12 @@ tests/                 node --test (lógica + servicio con Sheet en memoria)
    (se guarda en Drive) y (3) directo a las tomas: recién ahí empiezan los 15 min para completar. Si en 15 min desde
    que se abrió no se carga el DNI y la selfie, queda "vencido" y se puede reenviar.
    Cada video hasta 2 min (se corta solo). Solo cámara en vivo, sin galería.
+   Cada toma muestra la lista de lo que hay que filmar (columna `mostrar` de Tomas; en T3 se suman los productos
+   sorteados). Cuando solo queda la última toma, el tiempo total pasa a `ventana_ultima_toma_min` (20). Si se termina
+   el tiempo, lo grabado se envía igual antes de cerrar. Las tomas que faltaron quedan en `tomas_faltantes` y el panel
+   las muestra en Reenvíos → "Formularios incompletos", con un botón para reenviar solo esas tomas.
+   El documento no tiene formato fijo (3 a 20 letras o números); más adelante se validará contra una planilla.
+   Sorteo: lo que salió en el último envío a la tienda casi no se repite (tomas y productos).
    En cada toma se pueden grabar uno o varios videos (hasta 6), sin duración mínima; se pueden mirar y borrar
    antes de enviar. La vista de la cámara respeta la orientación
    real (vertical u horizontal) y muestra el cuadro completo, igual a lo que se graba.
@@ -66,6 +72,13 @@ tests/                 node --test (lógica + servicio con Sheet en memoria)
    El prompt pide marcar una incidencia solo si se ve con claridad (ante reflejos, distancia o dudas, no se marca) y
    recibe la duración de cada video; un segundo que se pasa del largo del video se descarta.
    Preguntas con `tratamiento = excluida` en el Sheet quedan fuera de la auditoría: no se le piden a la IA ni suman.
+   Preguntas con `producto` (p. ej. la 108, "butaca para auto") solo se evalúan si ese producto salió sorteado.
+   La columna `criterio` de Preguntas agrega instrucciones para la IA (p. ej. la 132 exige todos los sectores).
+   Lo que estaba en la lista para mostrar y no aparece en el video cuenta como incidencia ("No se mostró …").
+
+**Tarea programada:** `.github/workflows/tarea-programada.yml` llama a `/api/cron` cada 5 minutos (GitHub Actions).
+Necesita el secreto `CRON_SECRET` en el repo de GitHub. Con `envio_automatico = NO` en Config (pruebas) solo hace
+mantenimiento (vencer, cerrar, reintentar IA y reportes); con `SI` también programa los formularios.
    **Capturas:** por cada incidencia la función saca con ffmpeg (paquete `ffmpeg-static`) el cuadro del video en el
    segundo que marcó la IA, lo guarda como JPG en la misma carpeta de Drive y anota su id en `Respuestas.captura`.
    El panel las muestra como miniatura en el motivo (tocándola se ve en grande) vía `GET /api/captura?respuesta=<id>`;

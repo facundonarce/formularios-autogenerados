@@ -17,7 +17,9 @@ export const PREGUNTAS = [
   "tratamiento": "camaras",
   "toma": "",
   "incumplimiento_2026": null,
-  "texto_incidencia": "La manipulación de la mercadería por parte del personal de la tienda no es cuidadosa"
+  "texto_incidencia": "La manipulación de la mercadería por parte del personal de la tienda no es cuidadosa",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 2,
@@ -30,7 +32,9 @@ export const PREGUNTAS = [
   "tratamiento": "camaras",
   "toma": "",
   "incumplimiento_2026": null,
-  "texto_incidencia": "El personal de la tienda no utiliza fajas para manipular los productos"
+  "texto_incidencia": "El personal de la tienda no utiliza fajas para manipular los productos",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 3,
@@ -43,7 +47,9 @@ export const PREGUNTAS = [
   "tratamiento": "camaras",
   "toma": "",
   "incumplimiento_2026": null,
-  "texto_incidencia": "El personal de la tienda no utiliza guantes para manipular los productos"
+  "texto_incidencia": "El personal de la tienda no utiliza guantes para manipular los productos",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 4,
@@ -56,7 +62,9 @@ export const PREGUNTAS = [
   "tratamiento": "camaras",
   "toma": "",
   "incumplimiento_2026": null,
-  "texto_incidencia": "No la usan cumpliendo las recomendaciones de uso (Llenar de cajas hasta la altura de la manija de la zorra)"
+  "texto_incidencia": "No la usan cumpliendo las recomendaciones de uso (Llenar de cajas hasta la altura de la manija de la zorra)",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 5,
@@ -69,7 +77,9 @@ export const PREGUNTAS = [
   "tratamiento": "camaras",
   "toma": "",
   "incumplimiento_2026": null,
-  "texto_incidencia": "No se verifica que la mercadería corresponda al pedido CAJA por CAJA"
+  "texto_incidencia": "No se verifica que la mercadería corresponda al pedido CAJA por CAJA",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 8,
@@ -82,7 +92,9 @@ export const PREGUNTAS = [
   "tratamiento": "mensual",
   "toma": "M2",
   "incumplimiento_2026": 0.0,
-  "texto_incidencia": "No hay un cartel con los horarios de atención del local en la puerta"
+  "texto_incidencia": "No hay un cartel con los horarios de atención del local en la puerta",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 13,
@@ -95,7 +107,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T1",
   "incumplimiento_2026": 0.216,
-  "texto_incidencia": "El estado de limpieza del exterior de la tienda es mala"
+  "texto_incidencia": "El estado de limpieza del exterior de la tienda es mala",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 15,
@@ -108,7 +122,9 @@ export const PREGUNTAS = [
   "tratamiento": "camaras",
   "toma": "",
   "incumplimiento_2026": 0.002,
-  "texto_incidencia": "Una o más personas se encuentran realizando actividades que no corresponden a su puesto"
+  "texto_incidencia": "Una o más personas se encuentran realizando actividades que no corresponden a su puesto",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 16,
@@ -121,7 +137,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T1",
   "incumplimiento_2026": 0.211,
-  "texto_incidencia": "El estado de limpieza de la vidriera es mala"
+  "texto_incidencia": "El estado de limpieza de la vidriera es mala",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 18,
@@ -134,7 +152,9 @@ export const PREGUNTAS = [
   "tratamiento": "excluida",
   "toma": "T1",
   "incumplimiento_2026": 0.011,
-  "texto_incidencia": "La vidriera posee cartelería que no corresponde (medios de pagos, descuentos en productos, entre otros)"
+  "texto_incidencia": "La vidriera posee cartelería que no corresponde (medios de pagos, descuentos en productos, entre otros)",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 20,
@@ -147,7 +167,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T1",
   "incumplimiento_2026": 0.0,
-  "texto_incidencia": "No hay productos de competencia directa exhibidos (cochecitos, cunas, productos de baño, diver ón, mochilas, de otras marcas)"
+  "texto_incidencia": "No hay productos de competencia directa exhibidos (cochecitos, cunas, productos de baño, diver ón, mochilas, de otras marcas)",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 21,
@@ -160,7 +182,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T1",
   "incumplimiento_2026": 0.304,
-  "texto_incidencia": "Los productos de la vidriera no están exhibidos correctamente (Productos planchados, limpios y bien iluminados)"
+  "texto_incidencia": "Los productos de la vidriera no están exhibidos correctamente (Productos planchados, limpios y bien iluminados)",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 22,
@@ -173,7 +197,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T1",
   "incumplimiento_2026": null,
-  "texto_incidencia": "Los productos exhibidos no se encuentran bien iluminados"
+  "texto_incidencia": "Los productos exhibidos no se encuentran bien iluminados",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 23,
@@ -186,7 +212,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T1",
   "incumplimiento_2026": 0.078,
-  "texto_incidencia": "A uno o más productos de la vidriera les falta el precio correspondiente"
+  "texto_incidencia": "A uno o más productos de la vidriera les falta el precio correspondiente",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 25,
@@ -199,7 +227,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T1",
   "incumplimiento_2026": 0.03,
-  "texto_incidencia": "Los precios en vidriera no están presentados sobre el acrílico correspondiente"
+  "texto_incidencia": "Los precios en vidriera no están presentados sobre el acrílico correspondiente",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 29,
@@ -212,7 +242,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T2",
   "incumplimiento_2026": 0.004,
-  "texto_incidencia": "Falta la alfrombra al ingreso del salón"
+  "texto_incidencia": "Falta la alfrombra al ingreso del salón",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 31,
@@ -225,7 +257,9 @@ export const PREGUNTAS = [
   "tratamiento": "camaras",
   "toma": "",
   "incumplimiento_2026": 0.017,
-  "texto_incidencia": "El volumen de la TV no es el correcto y/o la música apropiada"
+  "texto_incidencia": "El volumen de la TV no es el correcto y/o la música apropiada",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 32,
@@ -238,7 +272,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T2",
   "incumplimiento_2026": 0.013,
-  "texto_incidencia": "La TV encendida no tiene material promocional de la marca"
+  "texto_incidencia": "La TV encendida no tiene material promocional de la marca",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 33,
@@ -251,7 +287,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T2",
   "incumplimiento_2026": 0.024,
-  "texto_incidencia": "La temperatura dentro del local no es ideal (ambiente agradable y templado,  n extremos de calor ni de frío, rondando los 24ºC)"
+  "texto_incidencia": "La temperatura dentro del local no es ideal (ambiente agradable y templado,  n extremos de calor ni de frío, rondando los 24ºC)",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 44,
@@ -264,7 +302,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T3",
   "incumplimiento_2026": 0.362,
-  "texto_incidencia": "Los productos exhibidos no se encuentran en buen estado"
+  "texto_incidencia": "Los productos exhibidos no se encuentran en buen estado",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 46,
@@ -277,7 +317,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T3",
   "incumplimiento_2026": 0.494,
-  "texto_incidencia": "No se encuentran todos los productos bien exhibidos"
+  "texto_incidencia": "No se encuentran todos los productos bien exhibidos",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 47,
@@ -290,7 +332,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T3",
   "incumplimiento_2026": 0.442,
-  "texto_incidencia": "El estado de limpieza de los productos en exhibición es mala"
+  "texto_incidencia": "El estado de limpieza de los productos en exhibición es mala",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 48,
@@ -303,7 +347,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T3",
   "incumplimiento_2026": 0.323,
-  "texto_incidencia": "La condición del planchado de los productos en exhibición es mala"
+  "texto_incidencia": "La condición del planchado de los productos en exhibición es mala",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 49,
@@ -316,7 +362,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T2",
   "incumplimiento_2026": 0.004,
-  "texto_incidencia": "El salon cuenta con productos cerrados y/o exhibidos con su packaging"
+  "texto_incidencia": "El salon cuenta con productos cerrados y/o exhibidos con su packaging",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 50,
@@ -329,7 +377,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T3",
   "incumplimiento_2026": 0.123,
-  "texto_incidencia": "A uno o más productos del salón les falta el precio correspondiente"
+  "texto_incidencia": "A uno o más productos del salón les falta el precio correspondiente",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 51,
@@ -342,7 +392,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T3",
   "incumplimiento_2026": 0.0,
-  "texto_incidencia": "No se utiliza el cartel de precios estandarizado de Carestino"
+  "texto_incidencia": "No se utiliza el cartel de precios estandarizado de Carestino",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 52,
@@ -355,7 +407,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T3",
   "incumplimiento_2026": 0.058,
-  "texto_incidencia": "Los precios en salón no están colocados sobre los acrílicos correspondientes"
+  "texto_incidencia": "Los precios en salón no están colocados sobre los acrílicos correspondientes",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 56,
@@ -368,7 +422,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T2",
   "incumplimiento_2026": 0.041,
-  "texto_incidencia": "No hay productos de competencia directa exhibidos en el salón (cochecitos, cunas, productos de baño, diver ón, mochilas, de otras marcas)"
+  "texto_incidencia": "No hay productos de competencia directa exhibidos en el salón (cochecitos, cunas, productos de baño, diver ón, mochilas, de otras marcas)",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 58,
@@ -381,7 +437,9 @@ export const PREGUNTAS = [
   "tratamiento": "mensual",
   "toma": "M6",
   "incumplimiento_2026": 0.0,
-  "texto_incidencia": "No utilizan el sistema de Resellers (NICOX)"
+  "texto_incidencia": "No utilizan el sistema de Resellers (NICOX)",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 60,
@@ -394,7 +452,9 @@ export const PREGUNTAS = [
   "tratamiento": "mensual",
   "toma": "M3",
   "incumplimiento_2026": 0.017,
-  "texto_incidencia": "No utilizan tablets para efectuar la atención al cliente"
+  "texto_incidencia": "No utilizan tablets para efectuar la atención al cliente",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 62,
@@ -407,7 +467,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T4",
   "incumplimiento_2026": 0.043,
-  "texto_incidencia": "La caja no tiene alcohol en gel y planes de financiación visibles para los clientes"
+  "texto_incidencia": "La caja no tiene alcohol en gel y planes de financiación visibles para los clientes",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 63,
@@ -420,7 +482,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T4",
   "incumplimiento_2026": 0.093,
-  "texto_incidencia": "La caja se encuentra en presencia de objetos inadecuados, desordenada y/o sucia"
+  "texto_incidencia": "La caja se encuentra en presencia de objetos inadecuados, desordenada y/o sucia",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 64,
@@ -433,7 +497,9 @@ export const PREGUNTAS = [
   "tratamiento": "mensual",
   "toma": "M1",
   "incumplimiento_2026": 0.009,
-  "texto_incidencia": "No posee el botiquín de primeros auxilios disponible"
+  "texto_incidencia": "No posee el botiquín de primeros auxilios disponible",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 67,
@@ -446,7 +512,9 @@ export const PREGUNTAS = [
   "tratamiento": "mensual",
   "toma": "M1",
   "incumplimiento_2026": 0.013,
-  "texto_incidencia": "Posee algún medicamento dentro de él (Pastillas, jarabes, cremas, entre otros)"
+  "texto_incidencia": "Posee algún medicamento dentro de él (Pastillas, jarabes, cremas, entre otros)",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 68,
@@ -459,7 +527,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T4",
   "incumplimiento_2026": 0.116,
-  "texto_incidencia": "El estado de limpieza y orden del sector caja es mala"
+  "texto_incidencia": "El estado de limpieza y orden del sector caja es mala",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 71,
@@ -472,7 +542,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T4",
   "incumplimiento_2026": 0.002,
-  "texto_incidencia": "Se encuentran tijeras/cúter al alcance de los clientes"
+  "texto_incidencia": "Se encuentran tijeras/cúter al alcance de los clientes",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 80,
@@ -485,7 +557,9 @@ export const PREGUNTAS = [
   "tratamiento": "mensual",
   "toma": "M2",
   "incumplimiento_2026": 0.0,
-  "texto_incidencia": "La tienda no cuenta con el cartel de pautas para el ingreso de mascotas"
+  "texto_incidencia": "La tienda no cuenta con el cartel de pautas para el ingreso de mascotas",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 81,
@@ -498,7 +572,9 @@ export const PREGUNTAS = [
   "tratamiento": "mensual",
   "toma": "M2",
   "incumplimiento_2026": null,
-  "texto_incidencia": "No cuenta la tienda con el cartel indicativo de \"Estamos filmando\""
+  "texto_incidencia": "No cuenta la tienda con el cartel indicativo de \"Estamos filmando\"",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 85,
@@ -511,7 +587,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T5",
   "incumplimiento_2026": 0.067,
-  "texto_incidencia": "Los empleados no cumplen con el uniforme completo"
+  "texto_incidencia": "Los empleados no cumplen con el uniforme completo",
+  "producto": "",
+  "criterio": "Evaluá solo lo que se ve del uniforme de cada empleado. Si el pantalón o el calzado no se muestran, no los describas ni los des por cumplidos."
  },
  {
   "num": 87,
@@ -524,7 +602,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T5",
   "incumplimiento_2026": 0.011,
-  "texto_incidencia": "Los empleados no utilizan credenciales"
+  "texto_incidencia": "Los empleados no utilizan credenciales",
+  "producto": "",
+  "criterio": "Evaluá a cada empleado que aparece en el video. Si alguno no lleva credencial, respondé No."
  },
  {
   "num": 97,
@@ -537,7 +617,9 @@ export const PREGUNTAS = [
   "tratamiento": "mensual",
   "toma": "M5",
   "incumplimiento_2026": null,
-  "texto_incidencia": "No cuentan con las bolsas de cartón acorde al diseño original"
+  "texto_incidencia": "No cuentan con las bolsas de cartón acorde al diseño original",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 99,
@@ -550,7 +632,9 @@ export const PREGUNTAS = [
   "tratamiento": "mensual",
   "toma": "M3",
   "incumplimiento_2026": 0.039,
-  "texto_incidencia": "No cuentan con prolongador de techo para plumero"
+  "texto_incidencia": "No cuentan con prolongador de techo para plumero",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 101,
@@ -563,7 +647,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T8",
   "incumplimiento_2026": 0.058,
-  "texto_incidencia": "El depósito de insumos de limpieza y desinfección no se encuentra ordenado"
+  "texto_incidencia": "El depósito de insumos de limpieza y desinfección no se encuentra ordenado",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 102,
@@ -576,7 +662,9 @@ export const PREGUNTAS = [
   "tratamiento": "mensual",
   "toma": "M3",
   "incumplimiento_2026": 0.006,
-  "texto_incidencia": "No cuentan con plancha vertical con vaporizador"
+  "texto_incidencia": "No cuentan con plancha vertical con vaporizador",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 103,
@@ -589,7 +677,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T8",
   "incumplimiento_2026": 0.144,
-  "texto_incidencia": "Los elementos de limpieza no se encuentran es buenas condiciones (trapo de piso, microfibras, escoba, etc)"
+  "texto_incidencia": "Los elementos de limpieza no se encuentran es buenas condiciones (trapo de piso, microfibras, escoba, etc)",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 104,
@@ -602,7 +692,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T2",
   "incumplimiento_2026": 0.073,
-  "texto_incidencia": "El estado de limpieza de los pisos del local es mala"
+  "texto_incidencia": "El estado de limpieza de los pisos del local es mala",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 105,
@@ -615,7 +707,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T2",
   "incumplimiento_2026": 0.143,
-  "texto_incidencia": "El estado de limpieza de los espejos del local es mala"
+  "texto_incidencia": "El estado de limpieza de los espejos del local es mala",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 106,
@@ -628,7 +722,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T2",
   "incumplimiento_2026": 0.185,
-  "texto_incidencia": "El estado de limpieza de las tarimas del local es mala"
+  "texto_incidencia": "El estado de limpieza de las tarimas del local es mala",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 107,
@@ -641,7 +737,9 @@ export const PREGUNTAS = [
   "tratamiento": "mensual",
   "toma": "M4",
   "incumplimiento_2026": 0.061,
-  "texto_incidencia": "El estado de limpieza de los aires acondicionados es mala"
+  "texto_incidencia": "El estado de limpieza de los aires acondicionados es mala",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 108,
@@ -654,7 +752,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T3",
   "incumplimiento_2026": 0.06,
-  "texto_incidencia": "El asiento de auto no se encuentra en condiciones óptimas de limpieza"
+  "texto_incidencia": "El asiento de auto no se encuentra en condiciones óptimas de limpieza",
+  "producto": "butaca para auto",
+  "criterio": ""
  },
  {
   "num": 109,
@@ -667,7 +767,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T7",
   "incumplimiento_2026": 0.095,
-  "texto_incidencia": "El baño posee insumos faltantes"
+  "texto_incidencia": "El baño posee insumos faltantes",
+  "producto": "",
+  "criterio": "Cada insumo (papel higiénico, toallas de mano, jabón líquido y desodorante de ambiente) tiene que verse en el video. Si alguno no se mostró o no hay, respondé No y nombrá en el motivo cuál falta."
  },
  {
   "num": 111,
@@ -680,7 +782,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T7",
   "incumplimiento_2026": 0.136,
-  "texto_incidencia": "El estado de limpieza del baño es mala"
+  "texto_incidencia": "El estado de limpieza del baño es mala",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 112,
@@ -693,7 +797,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T7",
   "incumplimiento_2026": 0.034,
-  "texto_incidencia": "El baño posee objetos inadecuados (productos, cajas de producto, etc)"
+  "texto_incidencia": "El baño posee objetos inadecuados (productos, cajas de producto, etc)",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 113,
@@ -706,7 +812,9 @@ export const PREGUNTAS = [
   "tratamiento": "declarativa",
   "toma": "",
   "incumplimiento_2026": 0.037,
-  "texto_incidencia": "No hay buen aroma en el baño"
+  "texto_incidencia": "No hay buen aroma en el baño",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 118,
@@ -719,7 +827,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T6",
   "incumplimiento_2026": null,
-  "texto_incidencia": "Las escaleras poseen productos y/u objetos que obstaculizan el paso"
+  "texto_incidencia": "Las escaleras poseen productos y/u objetos que obstaculizan el paso",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 119,
@@ -732,7 +842,9 @@ export const PREGUNTAS = [
   "tratamiento": "mensual",
   "toma": "M2",
   "incumplimiento_2026": 0.015,
-  "texto_incidencia": "No está el cartel de salida del depósito colocado"
+  "texto_incidencia": "No está el cartel de salida del depósito colocado",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 121,
@@ -745,7 +857,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T6",
   "incumplimiento_2026": 0.373,
-  "texto_incidencia": "El estado de limpieza del depósito es mala"
+  "texto_incidencia": "El estado de limpieza del depósito es mala",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 123,
@@ -758,7 +872,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T6",
   "incumplimiento_2026": 0.106,
-  "texto_incidencia": "El apilado de las cajas no es correcto"
+  "texto_incidencia": "El apilado de las cajas no es correcto",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 124,
@@ -771,7 +887,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T6",
   "incumplimiento_2026": 0.095,
-  "texto_incidencia": "No se encuentran todas las cajas con la etiqueta visible"
+  "texto_incidencia": "No se encuentran todas las cajas con la etiqueta visible",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 125,
@@ -784,7 +902,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T6",
   "incumplimiento_2026": 0.524,
-  "texto_incidencia": "Las cajas no se perciben en buen estado (Buen estado: con manchas, rayas, hundimientos o roturas)"
+  "texto_incidencia": "Las cajas no se perciben en buen estado (Buen estado: con manchas, rayas, hundimientos o roturas)",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 126,
@@ -797,7 +917,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T6",
   "incumplimiento_2026": 0.084,
-  "texto_incidencia": "No todos los productos/cajas se encuentran al alcance de los vendedores y  corren riesgo de caerse o golpearse al agarrarlos"
+  "texto_incidencia": "No todos los productos/cajas se encuentran al alcance de los vendedores y  corren riesgo de caerse o golpearse al agarrarlos",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 127,
@@ -810,7 +932,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T6",
   "incumplimiento_2026": 0.144,
-  "texto_incidencia": "Las cajas se encuentran sucias o con polvo"
+  "texto_incidencia": "Las cajas se encuentran sucias o con polvo",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 128,
@@ -823,7 +947,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T6",
   "incumplimiento_2026": 0.086,
-  "texto_incidencia": "Las cajas de los productos poseen objetos que no corresponden (papeles, envoltorios de comidas, mochilas, plumeros, ropa del personal, entre otros)"
+  "texto_incidencia": "Las cajas de los productos poseen objetos que no corresponden (papeles, envoltorios de comidas, mochilas, plumeros, ropa del personal, entre otros)",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 130,
@@ -836,7 +962,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T6",
   "incumplimiento_2026": 0.097,
-  "texto_incidencia": "El depósito presenta objetos o partes de productos sueltas fuera de su lugar correspondiente"
+  "texto_incidencia": "El depósito presenta objetos o partes de productos sueltas fuera de su lugar correspondiente",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 131,
@@ -849,7 +977,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T6",
   "incumplimiento_2026": 0.062,
-  "texto_incidencia": "No se encuentra el depósito sectorizado por producto"
+  "texto_incidencia": "No se encuentra el depósito sectorizado por producto",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 132,
@@ -862,7 +992,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T6",
   "incumplimiento_2026": 0.095,
-  "texto_incidencia": "El depósito no se encuentra sectorizado (Esperando partes - Devoluciones - Reintegros - Reservas - Vendidos a retirar - Zona de control y descarga)"
+  "texto_incidencia": "El depósito no se encuentra sectorizado (Esperando partes - Devoluciones - Reintegros - Reservas - Vendidos a retirar - Zona de control y descarga)",
+  "producto": "",
+  "criterio": "Respondé Si solo si se ven señalizados (con cartel o demarcación en el piso o la estantería) TODOS los sectores por estado: Esperando partes, Devoluciones, Reintegros, Reservas, Vendidos a retirar y Zona de control y descarga. Un solo sector señalizado no alcanza. Si falta alguno, respondé No y nombrá en el motivo cuáles no se vieron."
  },
  {
   "num": 133,
@@ -875,7 +1007,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T6",
   "incumplimiento_2026": 0.063,
-  "texto_incidencia": "El sector de insumos no se encuentra ordenado ni libre de otros objetos"
+  "texto_incidencia": "El sector de insumos no se encuentra ordenado ni libre de otros objetos",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 135,
@@ -888,7 +1022,9 @@ export const PREGUNTAS = [
   "tratamiento": "mensual",
   "toma": "M5",
   "incumplimiento_2026": null,
-  "texto_incidencia": "No es adecuada la cantidad de fajas y guantes para la cantidad de personal en tienda"
+  "texto_incidencia": "No es adecuada la cantidad de fajas y guantes para la cantidad de personal en tienda",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 151,
@@ -901,7 +1037,9 @@ export const PREGUNTAS = [
   "tratamiento": "mensual",
   "toma": "M3",
   "incumplimiento_2026": null,
-  "texto_incidencia": "La imagen de la portada de la tablet noes oficial de carestino."
+  "texto_incidencia": "La imagen de la portada de la tablet noes oficial de carestino.",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 152,
@@ -914,7 +1052,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T2",
   "incumplimiento_2026": 0.067,
-  "texto_incidencia": "No se encuentra limpio el deck de madera de la tienda (en caso de que , solicitar limpiarlo con plumero)"
+  "texto_incidencia": "No se encuentra limpio el deck de madera de la tienda (en caso de que , solicitar limpiarlo con plumero)",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 156,
@@ -927,7 +1067,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T2",
   "incumplimiento_2026": null,
-  "texto_incidencia": "No están bien cuidadas las plantas (macetas limpias, plantas bien regadas y sanas)"
+  "texto_incidencia": "No están bien cuidadas las plantas (macetas limpias, plantas bien regadas y sanas)",
+  "producto": "",
+  "criterio": ""
  },
  {
   "num": 157,
@@ -940,7 +1082,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T5",
   "incumplimiento_2026": 0.0,
-  "texto_incidencia": "Las credenciales utilizadas no son las oficiales de Carestino"
+  "texto_incidencia": "Las credenciales utilizadas no son las oficiales de Carestino",
+  "producto": "",
+  "criterio": "Revisá cada credencial que se muestra. Si alguna no es la oficial de Carestino, respondé No."
  },
  {
   "num": 158,
@@ -953,7 +1097,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T5",
   "incumplimiento_2026": 0.111,
-  "texto_incidencia": "No se encuentran en perfecto estado las credenciales"
+  "texto_incidencia": "No se encuentran en perfecto estado las credenciales",
+  "producto": "",
+  "criterio": "Revisá cada credencial que se muestra. Si alguna está manchada, rayada, rota o doblada, respondé No y decí cuál."
  },
  {
   "num": 161,
@@ -966,7 +1112,24 @@ export const PREGUNTAS = [
   "tratamiento": "mensual",
   "toma": "M4",
   "incumplimiento_2026": 0.145,
-  "texto_incidencia": "Los filtros de los aires acondiconados no están limpios"
+  "texto_incidencia": "Los filtros de los aires acondiconados no están limpios",
+  "producto": "",
+  "criterio": ""
+ },
+ {
+  "num": 200,
+  "texto": "¿Se muestran todos los productos solicitados?",
+  "modulo": "Interior Tienda",
+  "impacto": "Medio",
+  "positivo": "SI",
+  "tipo_respuesta": "sino",
+  "aplica_a": "ambos",
+  "tratamiento": "azar",
+  "toma": "T3",
+  "incumplimiento_2026": null,
+  "texto_incidencia": "No se mostraron todos los productos solicitados",
+  "producto": "",
+  "criterio": "Compará los productos del video con la lista de productos solicitados. Respondé Si solo si se mostraron todos; si falta alguno, respondé No y nombrá en el motivo cuál no se mostró."
  }
 ];
 

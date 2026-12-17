@@ -1,8 +1,8 @@
 // Flujo del encargado en la tablet: link de un solo uso, tomas en video en vivo, código en voz alta,
 // temporizador y opción de cancelar si entra un cliente. No permite subir archivos de la galería.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { Camera, Circle, Square, Send, CheckCircle2, AlertTriangle, Timer, UserRound, Loader2, Plus, Trash2, Video, X, RotateCcw, ArrowRight } from 'lucide-react';
+import { Camera, Circle, Square, Send, CheckCircle2, AlertTriangle, Timer, UserRound, Loader2, Plus, Trash2, Video, X, RotateCcw, ArrowRight, ListChecks } from 'lucide-react';
 import { api } from '../lib/api.js';
 
 function elegirMime() {
@@ -66,7 +66,7 @@ function estiloCaja(aspecto) {
   return { aspectRatio: aspecto || 16 / 9, maxHeight: '62vh' };
 }
 
-function Grabadora({ onListo, simulada, maxSeg = 120 }) {
+const Grabadora = forwardRef(function Grabadora({ onListo, simulada, maxSeg = 120 }, ref) {
   const video = useRef(null);
   const stream = useRef(null);
   const rec = useRef(null);
@@ -82,6 +82,17 @@ function Grabadora({ onListo, simulada, maxSeg = 120 }) {
   const mime = useRef(elegirMime());
   const clipsRef = useRef(clips);
   clipsRef.current = clips;
+  const alParar = useRef(null); // resolver de entregar() mientras se corta una grabación
+
+  // Al terminarse el tiempo, la página pide lo grabado (cortando la grabación en curso) para enviarlo igual.
+  useImperativeHandle(ref, () => ({
+    entregar: () => new Promise((ok) => {
+      if (rec.current && rec.current.state === 'recording') {
+        alParar.current = ok;
+        rec.current.stop();
+      } else ok(clipsRef.current);
+    }),
+  }));
 
   const abrirCamara = useCallback(async () => {
     try {
@@ -148,7 +159,9 @@ function Grabadora({ onListo, simulada, maxSeg = 120 }) {
         if (!blob.size) { setAviso('El video quedó vacío. Volvé a grabarlo.'); volverACamara(); return; }
         const clip = { blob, url: URL.createObjectURL(blob), segundos: Math.max(1, Math.round((Date.now() - inicio.current) / 1000)), mime: tipo };
         setViendo(clipsRef.current.length);
-        setClips((cs) => [...cs, clip]);
+        clipsRef.current = [...clipsRef.current, clip];
+        setClips(clipsRef.current);
+        if (alParar.current) { alParar.current(clipsRef.current); alParar.current = null; }
         setAspectoClip(null);
         setEstado('revisar');
       };
@@ -253,31 +266,31 @@ function Grabadora({ onListo, simulada, maxSeg = 120 }) {
       )}
     </div>
   );
-}
+});
 
 /* ---------------- Identificación: DNI y selfie ---------------- */
 
 function PasoDni({ form, valor, onListo }) {
   const [dni, setDni] = useState(valor || '');
-  const limpio = dni.replace(/\D/g, '');
-  const valido = limpio.length >= 7 && limpio.length <= 8;
+  const limpio = dni.replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+  const valido = limpio.length >= 3 && limpio.length <= 20;
   return (
     <div className="space-y-4">
       <div className="bg-white rounded-2xl border border-borde p-5 space-y-3">
         <div className="text-xs text-muted font-bold uppercase">Paso 1 de 2 · Identificación</div>
         <label className="block">
-          <span className="text-lg font-bold text-tx">Ingresá tu DNI</span>
+          <span className="text-lg font-bold text-tx">Ingresá tu número de documento</span>
           <input
-            autoFocus inputMode="numeric" pattern="[0-9]*" maxLength={10} placeholder="Sin puntos"
-            value={dni} onChange={(e) => setDni(e.target.value.replace(/[^\d]/g, ''))}
+            autoFocus autoCapitalize="characters" autoComplete="off" maxLength={24} placeholder="Sin puntos ni guiones"
+            value={dni} onChange={(e) => setDni(e.target.value.replace(/[^0-9A-Za-z]/g, '').toUpperCase())}
             onKeyDown={(e) => e.key === 'Enter' && valido && onListo(limpio)}
             className="mt-2 w-full rounded-xl border border-borde px-4 py-3 text-2xl font-bold tracking-widest tabular-nums text-tx focus:outline-none focus:border-marca"
           />
         </label>
-        {dni && !valido && <p className="text-xs text-mal">El DNI tiene 7 u 8 números.</p>}
+        {dni && !valido && <p className="text-xs text-mal">Ingresá tu número de documento completo.</p>}
       </div>
       <div className="bg-sec rounded-2xl p-4 text-sm text-tx2 space-y-1.5">
-        <p>Después te vamos a pedir una <b>selfie</b>. Cuando la confirmes empiezan a correr los <b>{form.minutos || 15} minutos</b> para grabar las {form.tomas.length} tomas.</p>
+        <p>Después te vamos a pedir una <b>selfie</b>. Cuando la confirmes empiezan a correr los <b>{form.minutos || 15} minutos</b> para grabar las {form.tomas.length} tomas{form.tomas.length > 1 ? <> (al llegar a la última, el total pasa a <b>{form.minutos_ultima || 20} minutos</b>)</> : null}.</p>
       </div>
       <BotonGrande icon={ArrowRight} disabled={!valido} onClick={() => onListo(limpio)}>Siguiente</BotonGrande>
     </div>
@@ -372,6 +385,9 @@ export default function Tablet() {
   const [progreso, setProgreso] = useState(0);
   const resto = useCuentaRegresiva(form?.limite);
   const terminado = useRef(false);
+  const grabadora = useRef(null);
+  const subiendo = useRef(null); // promesa de la subida en curso
+  const cerrando = useRef(false); // se terminó el tiempo: se envía lo grabado y se cierra
 
   useEffect(() => {
     api.abrir(token).then((f) => {
@@ -392,21 +408,45 @@ export default function Tablet() {
     setPaso('fin');
   }, [token]);
 
+  // Se terminó el tiempo: lo que esté grabado (o subiéndose) se envía igual y después se cierra.
   useEffect(() => {
-    if (resto === 0 && form && !['fin', 'cancelado'].includes(paso)) finalizar();
-  }, [resto, form, paso, finalizar]);
+    if (resto !== 0 || !form || ['fin', 'cancelado', 'dni', 'selfie'].includes(paso) || cerrando.current) return;
+    cerrando.current = true;
+    (async () => {
+      if (subiendo.current) {
+        await subiendo.current;
+      } else if (paso === 'toma') {
+        const clips = (await grabadora.current?.entregar?.()) || [];
+        if (clips.length) {
+          setAviso('Se terminó el tiempo: estamos enviando lo que grabaste.');
+          await subir(clips, form.tomas[indice].id).catch(() => {});
+        }
+      }
+      await finalizar();
+    })();
+  }, [resto, form, paso, finalizar]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function subir(clips, tomaId) {
+    setPaso('enviando');
+    setProgreso(0);
+    const r = await api.enviarToma({ token, toma: tomaId, clips, onProgreso: setProgreso });
+    // Si con esta toma queda solo la última, el servidor estira el límite (ventana_ultima_toma_min).
+    if (r?.limite && form?.limite && Date.parse(r.limite) > Date.parse(form.limite)) {
+      setForm((f) => ({ ...f, limite: r.limite }));
+      if (!cerrando.current) setAviso(`Llegaste a la última toma: el tiempo total se extendió a ${form.minutos_ultima || 20} minutos.`);
+    }
+    return r;
+  }
 
   // Sube los videos y sigue enseguida: la IA los analiza después, en el servidor.
   async function enviarToma(clips) {
     const toma = form.tomas[indice];
-    setPaso('enviando');
     setAviso(null);
-    setProgreso(0);
-    try {
-      await api.enviarToma({ token, toma: toma.id, clips, onProgreso: setProgreso });
-    } catch (e) {
-      setAviso(`No se pudo enviar la toma: ${e.message}`);
-    }
+    const p = subir(clips, toma.id).catch((e) => setAviso(`No se pudo enviar la toma: ${e.message}`));
+    subiendo.current = p;
+    await p;
+    subiendo.current = null;
+    if (cerrando.current) return; // el cierre por tiempo se encarga
     if (indice + 1 < form.tomas.length) { setIndice(indice + 1); setPaso('toma'); } else { await finalizar(); }
   }
 
@@ -485,7 +525,15 @@ export default function Tablet() {
             <div className="text-xs text-muted font-bold uppercase">Toma {indice + 1} de {form.tomas.length}</div>
             <div className="text-lg font-bold text-tx mt-0.5">{toma.nombre}</div>
             <p className="text-sm text-tx2 mt-1.5">{toma.instruccion}</p>
-            {toma.id === 'T3' && form.productos?.length > 0 && (
+            {toma.mostrar?.length > 0 ? (
+              <div className="mt-3 rounded-xl bg-marca-bg border border-marca/20 p-3">
+                <div className="text-xs font-bold text-marca uppercase mb-2 inline-flex items-center gap-1.5"><ListChecks className="w-4 h-4" />Tenés que mostrar todo esto</div>
+                <ol className="space-y-1.5">
+                  {toma.mostrar.map((m, i) => <li key={m} className="text-sm text-tx bg-white rounded-lg px-3 py-2 flex gap-2"><b className="text-marca">{i + 1}.</b><span>{m}</span></li>)}
+                </ol>
+                <p className="text-[11px] text-tx2 mt-2">Lo que no se vea en el video cuenta como no cumplido.</p>
+              </div>
+            ) : toma.id === 'T3' && form.productos?.length > 0 && (
               <ol className="mt-3 space-y-1.5">
                 {form.productos.map((p, i) => <li key={p} className="text-sm text-tx bg-sec rounded-xl px-3 py-2"><b className="text-marca mr-1.5">{i + 1}.</b>{p}</li>)}
               </ol>
@@ -502,7 +550,7 @@ export default function Tablet() {
                 <span className="text-[11px] text-muted">No cierres esta pantalla.</span>
               </div>
             )
-            : <Grabadora key={toma.id} maxSeg={form.max_video_seg || 120} onListo={enviarToma} simulada={token === 'demo'} />}
+            : <Grabadora ref={grabadora} key={toma.id} maxSeg={form.max_video_seg || 120} onListo={enviarToma} simulada={token === 'demo'} />}
         </div>
       )}
 

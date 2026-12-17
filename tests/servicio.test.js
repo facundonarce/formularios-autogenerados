@@ -5,7 +5,7 @@ import { SHEET_SCHEMA, PREGUNTAS, TIENDAS, TOMAS, USUARIOS, CONFIG_DEFAULT } fro
 import { esNegativa } from '../shared/logic.js';
 
 const db = {
-  Config: Object.entries(CONFIG_DEFAULT).map(([clave, valor]) => ({ clave, valor: String(valor) })),
+  Config: Object.entries({ ...CONFIG_DEFAULT, envio_automatico: 'SI' }).map(([clave, valor]) => ({ clave, valor: String(valor) })),
   Tiendas: TIENDAS.slice(0, 3).map((t) => ({ ...t, activa: 'SI' })),
   Preguntas: PREGUNTAS.map((p) => ({ ...p, num: String(p.num) })),
   Tomas: TOMAS.map((t) => ({ ...t, segundos_min: String(t.segundos_min), solo: t.solo || '' })),
@@ -72,6 +72,7 @@ const selfieB64 = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.a
 process.env.SLACK_BOT_TOKEN = 'xoxb-test';
 process.env.SLACK_REPORTES_CHANNEL = 'C-REPORTES';
 const s = await import('../api/_lib/servicio.js');
+const ctxFresco = () => ({ config: Object.fromEntries(db.Config.map((c) => [c.clave, c.valor])), evidencias: db.Evidencias });
 const admin = { email: 'facundoarce@biamex.com', rol: 'admin' };
 const semanal = (i) => db.Formularios.filter((f) => f.tipo === 'semanal' && !f.origen_id)[i];
 
@@ -96,7 +97,8 @@ test('despacho, apertura, toma, cierre y puntaje', async () => {
   assert.equal(p.identificado, false);
   assert.equal(p.limite, null);
   await assert.rejects(() => s.registrarToma({ token: f.token, toma: p.tomas[0].id, archivo: { id: 'x' } }), /DNI y la selfie/);
-  await assert.rejects(() => s.identificar({ token: f.token, dni: '12.34', selfie: selfieB64 }), /7 u 8 números/);
+  // El documento no tiene formato fijo (cada país tiene el suyo), pero no puede estar vacío.
+  await assert.rejects(() => s.identificar({ token: f.token, dni: ' .- ', selfie: selfieB64 }), /número de documento/);
   await assert.rejects(() => s.identificar({ token: f.token, dni: '35123456', selfie: 'nada' }), /Falta la selfie/);
   const antesSelfie = Date.now();
   const pi = await s.identificar({ token: f.token, dni: '35.123.456', selfie: selfieB64 });
@@ -165,10 +167,20 @@ test('despacho, apertura, toma, cierre y puntaje', async () => {
   assert.ok(db.Respuestas.some((x) => x.formulario_id === f.id && String(x.motivo).startsWith('Video 2:')));
   await assert.rejects(() => s.registrarToma({ token: f.token, toma: p.tomas[2].id, archivos: [] }), /Falta el video/);
 
+  // Con 2 de 4 tomas hechas el límite sigue en 15 minutos; con 3 de 4 (queda solo la última) pasa a 20.
+  const minutosLimite = () => (s.limiteDe(ctxFresco(), f) - Date.parse(f.iniciado_at)) / 60000;
+  assert.equal(minutosLimite(), Number(CONFIG_DEFAULT.ventana_completar_min));
+  const r3 = await s.registrarToma({ token: f.token, toma: p.tomas[2].id, archivos: [{ id: 'v3', link: 'u3', segundos: 9 }] });
+  assert.equal((Date.parse(r3.limite) - Date.parse(f.iniciado_at)) / 60000, Number(CONFIG_DEFAULT.ventana_ultima_toma_min));
+  assert.equal(minutosLimite(), 20);
+  await s.evaluarTomaPendiente(f.id, p.tomas[2].id);
+
   await s.terminar(f.token);
   assert.equal(f.estado, 'completado');
   assert.equal(f.token, '');
   await assert.rejects(() => s.abrir(f.token), /no es válido/);
+  // Quedó sin la última toma: se registra para la alerta del panel.
+  assert.equal(f.tomas_faltantes, p.tomas[3].id);
 
   // Reporte: como la IA ya evaluó todo, sale el PDF al canal de reportes una sola vez.
   const [r1, r2] = await Promise.all([s.enviarReporteSiCorresponde(f.id), s.enviarReporteSiCorresponde(f.id)]);
@@ -321,4 +333,45 @@ test('reporte manual desde el panel, también para formularios anteriores a la s
   assert.equal(archivosSlack.length, antes + 1);
   assert.equal(archivosSlack.at(-1).canal, 'C-REPORTES');
   assert.ok(db.Formularios.find((x) => x.id === 'F-viejo').reporte_at);
+});
+
+
+test('reenviar pendientes: manda solo las tomas que faltaron y una sola vez', async () => {
+  const f = db.Formularios.find((x) => x.estado === 'completado' && x.tomas_faltantes);
+  assert.ok(f, 'hay un formulario incompleto del test de flujo');
+  const r = await s.reenviarPendientes(await s.cargar(), f.id, admin, 'https://x');
+  const nuevo = db.Formularios.find((x) => x.id === r.id);
+  assert.equal(nuevo.tomas, f.tomas_faltantes);
+  assert.equal(nuevo.motivo_envio, 'pendientes');
+  assert.equal(nuevo.origen_id, f.id);
+  assert.equal(nuevo.estado, 'enviado');
+  assert.ok(nuevo.token);
+  assert.equal(Number(nuevo.reenvio_n || 0), 0, 'no cuenta como reenvío');
+  await assert.rejects(async () => s.reenviarPendientes(await s.cargar(), f.id, admin, 'https://x'), /ya se reenviaron/);
+  const completo = db.Formularios.find((x) => x.estado === 'completado' && !x.tomas_faltantes && x.tomas);
+  if (completo) await assert.rejects(async () => s.reenviarPendientes(await s.cargar(), completo.id, admin, 'https://x'), /no tiene tomas pendientes/);
+});
+
+test('las preguntas de un producto puntual solo aplican si ese producto salió sorteado', () => {
+  const p108 = { num: 108, producto: 'butaca para auto' };
+  assert.equal(s.aplicaAProductos(p108, ['la bañera exhibida más cerca del espejo', 'la cuna exhibida en la tarima principal']), false);
+  assert.equal(s.aplicaAProductos(p108, ['La butaca para auto exhibida más cerca de la caja']), true);
+  assert.equal(s.aplicaAProductos({ num: 44 }, []), true);
+});
+
+test('la lista de lo que hay que mostrar en T3 incluye los productos sorteados', () => {
+  const t3 = { id: 'T3', mostrar: 'Cartel de precio de cada producto' };
+  const l = s.listaMostrar(t3, { productos: JSON.stringify(['la cuna exhibida más cerca del espejo']) });
+  assert.deepEqual(l, ['La cuna exhibida más cerca del espejo, con su precio', 'Cartel de precio de cada producto']);
+});
+
+test('con envio_automatico en NO la tarea programada no programa formularios', async () => {
+  const fila = db.Config.find((c) => c.clave === 'envio_automatico');
+  fila.valor = 'NO';
+  const antes = db.Formularios.length;
+  const r = await s.tick('https://x', new Date());
+  assert.ok(!r.acciones.some((a) => a.startsWith('Programado')));
+  assert.equal(db.Formularios.filter((x) => x.estado === 'programado').length >= 0, true);
+  assert.equal(db.Formularios.length, antes);
+  fila.valor = 'SI';
 });

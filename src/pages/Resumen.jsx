@@ -95,7 +95,7 @@ export default function Resumen() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <Kpi etiqueta="Puntaje promedio" icon={Gauge} valor={pct(kpis.promedio)} tono={kpis.promedio >= 0.95 ? 'ok' : kpis.promedio >= 0.85 ? 'medio' : 'mal'} detalle={`${filas.filter((f) => f.puntaje).length} tiendas con datos`} />
         <Kpi etiqueta="Completitud" icon={ClipboardCheck} valor={pct(kpis.completitud, 0)} detalle={`${kpis.resueltos} de ${kpis.originales} formularios (con reenvíos)`} />
-        <Kpi etiqueta="Pendientes de reenvío" icon={RotateCcw} valor={d.pendientesReenvio.length} tono={d.pendientesReenvio.length ? 'marca' : undefined} detalle="Cancelados o vencidos" />
+        <Kpi etiqueta="Pendientes de reenvío" icon={RotateCcw} valor={d.pendientesReenvio.length + d.incompletos.length} tono={d.pendientesReenvio.length + d.incompletos.length ? 'marca' : undefined} detalle={d.incompletos.length ? `${d.incompletos.length} incompleto${d.incompletos.length === 1 ? '' : 's'} · cancelados o vencidos` : 'Cancelados o vencidos'} />
         <Kpi etiqueta="Para revisar" icon={ScanEye} valor={d.respuestasPendientes.length + d.crucesPendientes.length} tono={d.respuestasPendientes.length ? 'medio' : undefined} detalle={`${d.respuestasPendientes.length} respuestas · ${d.crucesPendientes.length} cruces con cámaras`} />
       </div>
 

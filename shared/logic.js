@@ -108,7 +108,9 @@ function weightedPick(items, weightOf, rng) {
  *   y se favorecen las que todavía no salieron en el mes.
  * - excluir: tomas ya vistas (reenvíos); se evitan mientras queden alternativas.
  */
-export function elegirTomas({ tomas, n = 4, fallasPorToma = {}, usadasMes = [], excluir = [], rng = Math.random, forzarT3 = true }) {
+// recientes: tomas de los últimos formularios de la tienda (el más nuevo primero). Lo que salió en el último
+// casi no vuelve a salir y lo del anterior sale menos, para que no se repita lo mismo de un envío a otro.
+export function elegirTomas({ tomas, n = 4, fallasPorToma = {}, usadasMes = [], recientes = [], excluir = [], rng = Math.random, forzarT3 = true }) {
   const semanales = tomas.filter((t) => t.tipo === 'semanal');
   const elegidas = [];
   let pool = semanales.filter((t) => !excluir.includes(t.id));
@@ -121,7 +123,8 @@ export function elegirTomas({ tomas, n = 4, fallasPorToma = {}, usadasMes = [], 
     const t = weightedPick(resto, (t) => {
       const falla = fallasPorToma[t.id] ?? 0.1;
       const nueva = usadasMes.includes(t.id) ? 1 : 2.5;
-      return (0.15 + falla) * nueva;
+      const reciente = (recientes[0] || []).includes(t.id) ? 0.03 : (recientes[1] || []).includes(t.id) ? 0.35 : 1;
+      return (0.15 + falla) * nueva * reciente;
     }, rng);
     elegidas.push(t.id);
   }

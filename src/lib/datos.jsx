@@ -79,6 +79,11 @@ function derivar(data) {
     return !activos && esUltimo;
   });
 
+  // Formularios que se cerraron sin todas las tomas y a los que todavía no se les reenviaron las pendientes.
+  const incompletos = formularios.filter((f) => f.estado === 'completado' && String(f.tomas_faltantes || '').trim()
+    && !formularios.some((x) => x.origen_id === f.id && x.motivo_envio === 'pendientes' && !['cancelado', 'vencido', 'no_realizado'].includes(x.estado)))
+    .map((f) => ({ ...f, faltantes: String(f.tomas_faltantes).split(',').filter(Boolean) }));
+
   const respuestasPendientes = data.respuestas
     .filter((r) => r.revision === 'pendiente')
     .map((r) => {
@@ -104,7 +109,7 @@ function derivar(data) {
 
   return {
     tiendaPorId, preguntaPorNum, tomaPorId, formPorId, max,
-    formularios, pendientesReenvio, respuestasPendientes, crucesPendientes,
+    formularios, pendientesReenvio, incompletos, respuestasPendientes, crucesPendientes,
     puntajeMensual, meses, registros, paises: [...new Set(data.tiendas.map((t) => t.pais))].sort(),
   };
 }

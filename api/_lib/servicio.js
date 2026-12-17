@@ -67,8 +67,11 @@ export function cadena(ctx, form) {
   return ctx.formularios.filter((f) => f.id === raiz || f.origen_id === raiz);
 }
 
-export function nuevoFormulario({ tienda, tipo, cuando, origen = null, reenvioN = 0, reenviadoPor = '' }) {
+export function nuevoFormulario({ tienda, tipo, cuando, origen = null, reenvioN = 0, reenviadoPor = '', tomas = '', productos = '', motivoEnvio = '' }) {
   return {
+    tomas,
+    productos,
+    motivo_envio: motivoEnvio,
     id: nuevoId('F'),
     token: '',
     tienda_id: tienda.id,
@@ -87,19 +90,30 @@ export async function despachar(ctx, form, baseUrl) {
   const ahora = new Date();
   let tomas;
   let productos = [];
-  if (form.tipo === 'mensual') {
+  if (form.motivo_envio === 'pendientes' && form.tomas) {
+    // Reenvío de las tomas que faltaron: van las mismas (y los mismos productos si falta T3).
+    tomas = tomasDe(form);
+    productos = parseJson(form.productos, []);
+  } else if (form.tipo === 'mensual') {
     tomas = ctx.tomas.filter((t) => t.tipo === 'mensual' && (!t.solo || t.solo === tienda.tipo)).map((t) => t.id);
   } else {
     const previas = form.origen_id ? cadena(ctx, form).filter((f) => f.id !== form.id) : [];
     const excluir = previas.flatMap((f) => String(f.tomas).split(',').filter(Boolean));
-    const excluirProd = previas.flatMap((f) => parseJson(f.productos, [])).map((s) => PRODUCTOS_T3.find((p) => String(s).toLowerCase().includes(p))).filter(Boolean);
+    // Para que no se repita lo mismo de un envío a otro: los últimos formularios semanales de la tienda.
+    const recientes = ctx.formularios
+      .filter((f) => f.id !== form.id && f.tienda_id === tienda.id && f.tipo === 'semanal' && f.enviado_at)
+      .sort((a, b) => String(b.enviado_at).localeCompare(String(a.enviado_at)))
+      .slice(0, 2);
+    const prodDe = (fs) => fs.flatMap((f) => parseJson(f.productos, [])).map((s) => PRODUCTOS_T3.find((p) => String(s).toLowerCase().includes(p))).filter(Boolean);
+    const excluirProd = [...new Set([...prodDe(previas), ...prodDe(recientes.slice(0, 1))])];
     tomas = elegirTomas({
       tomas: ctx.tomas,
       n: Number(ctx.config.tomas_por_formulario),
       fallasPorToma: fallasPorToma(ctx, tienda.id),
       usadasMes: tomasUsadasEnMes(ctx, tienda.id, iso(ahora).slice(0, 7)),
+      recientes: recientes.map(tomasDe),
       excluir,
-      forzarT3: !excluir.includes('T3'),
+      forzarT3: !excluir.includes('T3') && !(recientes[0] && tomasDe(recientes[0]).includes('T3')),
     });
     if (tomas.includes('T3')) productos = elegirProductos({ productos: PRODUCTOS_T3, ubicaciones: UBICACIONES_T3, excluir: excluirProd });
   }
@@ -127,7 +141,9 @@ export async function tick(baseUrl, ahora = new Date()) {
   const nuevos = [];
 
   // 1) Programar el formulario semanal (y el mensual) de cada tienda.
-  for (const tienda of ctx.tiendas) {
+  // Con envio_automatico = NO (pruebas) la tarea programada no programa formularios: solo los manda el panel.
+  const automatico = String(ctx.config.envio_automatico || '').toUpperCase() === 'SI';
+  for (const tienda of automatico ? ctx.tiendas : []) {
     const hoy = partesLocales(ahora, tienda.timezone);
     const lunes = lunesDe(hoy.fecha);
     const deTienda = ctx.formularios.filter((f) => f.tienda_id === tienda.id && !f.origen_id);
@@ -194,7 +210,7 @@ export async function tick(baseUrl, ahora = new Date()) {
       log.push(`Vencido ${f.id}`);
     }
     // 5) Abiertos que superaron el tiempo (contado desde la selfie): se cierran con lo grabado.
-    if (f.estado === 'abierto' && f.iniciado_at && ahora - new Date(f.iniciado_at) >= (comp + 3) * 60000) {
+    if (f.estado === 'abierto' && f.iniciado_at && ahora.getTime() >= limiteDe(ctx, f).getTime() + 3 * 60000) {
       await finalizar(ctx, f, { motivo: 'tiempo' });
       log.push(`Cerrado por tiempo ${f.id}`);
     }
@@ -219,18 +235,42 @@ export async function tick(baseUrl, ahora = new Date()) {
 
 /* ---------------- Flujo en la tablet ---------------- */
 
+// Lo que hay que filmar en una toma (columna "mostrar" de Tomas, separado por ";"). En T3 se suman los productos sorteados.
+export function listaMostrar(t, f) {
+  const base = String(t.mostrar || '').split(';').map((s) => s.trim()).filter(Boolean);
+  if (t.id === 'T3') {
+    const prods = parseJson(f?.productos, []).map((s) => `${s.charAt(0).toUpperCase()}${s.slice(1)}, con su precio`);
+    return [...prods, ...base];
+  }
+  return base;
+}
+
 function porToken(ctx, token) {
   const f = token && ctx.formularios.find((x) => x.token === token);
   if (!f) throw error(404, 'Este link no es válido o ya se usó.');
   return f;
 }
 
+const tomasDe = (f) => String(f.tomas || '').split(',').filter(Boolean);
+const tomasHechas = (ctx, f) => new Set(ctx.evidencias.filter((e) => e.formulario_id === f.id).map((e) => e.toma));
+
+// Los minutos para completar corren desde la selfie (iniciado_at), no desde que se abre el link.
+// Cuando solo falta la última toma, el tiempo total pasa a ventana_ultima_toma_min (20).
+export function limiteDe(ctx, f) {
+  if (!f.iniciado_at) return null;
+  const hechas = tomasHechas(ctx, f);
+  const faltan = tomasDe(f).filter((id) => !hechas.has(id)).length;
+  const min = faltan <= 1
+    ? Math.max(Number(ctx.config.ventana_completar_min), Number(ctx.config.ventana_ultima_toma_min) || 0)
+    : Number(ctx.config.ventana_completar_min);
+  return new Date(new Date(f.iniciado_at).getTime() + min * 60000);
+}
+
 function payloadTablet(ctx, f) {
   const tienda = tiendaDe(ctx, f.tienda_id);
-  const ids = String(f.tomas).split(',').filter(Boolean);
-  const hechas = new Set(ctx.evidencias.filter((e) => e.formulario_id === f.id).map((e) => e.toma));
-  // Los minutos para completar corren desde la selfie (iniciado_at), no desde que se abre el link.
-  const limite = f.iniciado_at ? new Date(new Date(f.iniciado_at).getTime() + Number(ctx.config.ventana_completar_min) * 60000) : null;
+  const ids = tomasDe(f);
+  const hechas = tomasHechas(ctx, f);
+  const limite = limiteDe(ctx, f);
   return {
     id: f.id,
     tienda: { nombre: tienda.nombre, pais: tienda.pais },
@@ -239,11 +279,12 @@ function payloadTablet(ctx, f) {
     limite: limite ? iso(limite) : null,
     identificado: !!f.iniciado_at,
     minutos: Number(ctx.config.ventana_completar_min),
+    minutos_ultima: Math.max(Number(ctx.config.ventana_completar_min), Number(ctx.config.ventana_ultima_toma_min) || 0),
     max_video_seg: Number(ctx.config.max_video_seg) || 120,
     productos: parseJson(f.productos, []),
     tomas: ids.map((id) => {
       const t = ctx.tomas.find((x) => x.id === id) || { id, nombre: id, instruccion: '' };
-      return { id, nombre: t.nombre, instruccion: t.instruccion, segundos_min: t.segundos_min, hecha: hechas.has(id) };
+      return { id, nombre: t.nombre, instruccion: t.instruccion, mostrar: listaMostrar(t, f), hecha: hechas.has(id) };
     }),
   };
 }
@@ -270,7 +311,7 @@ export async function abrir(token) {
 // Una vez abierto el link, hay ventana_apertura_min para cargar el DNI y la selfie.
 const venceIdentificacion = (ctx, f) => new Date(new Date(f.abierto_at).getTime() + Number(ctx.config.ventana_apertura_min) * 60000);
 
-const limpiarDni = (v) => String(v || '').replace(/[.\s-]/g, '');
+const limpiarDni = (v) => String(v || '').replace(/[.\s-]/g, '').toUpperCase();
 
 // Paso 1 y 2 en la tablet: DNI y selfie. Con la selfie guardada empiezan a correr los minutos para completar.
 // Si se vuelve a llamar (recarga de la tablet), devuelve el formulario sin cambiar nada.
@@ -280,8 +321,9 @@ export async function identificar({ token, dni, selfie }) {
   if (f.estado !== 'abierto') throw error(410, 'Este formulario ya no está disponible.');
   if (f.iniciado_at) return payloadTablet(ctx, f);
   if (new Date() > venceIdentificacion(ctx, f)) throw error(410, 'El tiempo para empezar este formulario terminó.');
+  // Sin formato fijo (cada país tiene el suyo). Más adelante se validará contra una planilla de empleados.
   const doc = limpiarDni(dni);
-  if (!/^\d{7,8}$/.test(doc)) throw error(400, 'El DNI tiene que tener 7 u 8 números, sin puntos.');
+  if (!/^[0-9A-Za-z]{3,20}$/.test(doc)) throw error(400, 'Ingresá tu número de documento (solo números y letras).');
   const b64 = String(selfie || '').replace(/^data:image\/\w+;base64,/, '');
   const jpg = Buffer.from(b64, 'base64');
   if (jpg.length < 2000 || jpg[0] !== 0xff || jpg[1] !== 0xd8) throw error(400, 'Falta la selfie.');
@@ -295,15 +337,14 @@ export async function identificar({ token, dni, selfie }) {
 
 // Pantalla de espera de la tablet: devuelve el formulario pendiente de la tienda, si hay.
 export async function pendienteDeTienda(clave) {
-  const ctx = await cargar(['Config', 'Tiendas', 'Formularios']);
+  const ctx = await cargar(['Config', 'Tiendas', 'Formularios', 'Evidencias']);
   const tienda = clave && ctx.tiendas.find((t) => t.clave && t.clave === clave);
   if (!tienda) throw error(404, 'Link de tienda inválido');
   const ahora = Date.now();
   const ap = Number(ctx.config.ventana_apertura_min) * 60000;
-  const comp = (Number(ctx.config.ventana_completar_min) + 3) * 60000;
   const f = ctx.formularios.find((x) => x.tienda_id === tienda.id && x.token && (
     (x.estado === 'enviado' && ahora - new Date(x.enviado_at) < ap)
-    || (x.estado === 'abierto' && (x.iniciado_at ? ahora - new Date(x.iniciado_at) < comp : ahora - new Date(x.abierto_at) < ap))));
+    || (x.estado === 'abierto' && (x.iniciado_at ? ahora < limiteDe(ctx, x).getTime() + 3 * 60000 : ahora - new Date(x.abierto_at) < ap))));
   return {
     tienda: { nombre: tienda.nombre },
     pendiente: f ? { token: f.token, tipo: f.tipo, estado: f.estado, vence: iso(new Date(new Date(f.enviado_at).getTime() + ap)) } : null,
@@ -336,7 +377,10 @@ export async function registrarToma({ token, toma, archivos, archivo, segundos }
     id: nuevoId('E'), formulario_id: f.id, toma, archivo_id: a.id, url: a.link || '', segundos: Number(a.segundos) || '', creado_at: ahora,
   }));
   await agregarFilas('Evidencias', evs);
-  return { ok: true, formulario_id: f.id, toma, videos: evs.length, evaluacion: 'pendiente' };
+  ctx.evidencias.push(...evs);
+  // Si con esta toma queda solo la última, el límite se estira (la tablet actualiza el reloj).
+  const limite = limiteDe(ctx, f);
+  return { ok: true, formulario_id: f.id, toma, videos: evs.length, evaluacion: 'pendiente', limite: limite ? iso(limite) : null };
 }
 
 export const MAX_CLIPS = 6;
@@ -363,6 +407,13 @@ function agrupar(evidencias) {
   return [...g.values()];
 }
 
+// Una pregunta con "producto" (p. ej. "butaca para auto") se evalúa solo si ese producto está entre los sorteados.
+export function aplicaAProductos(p, productos) {
+  const req = String(p.producto || '').trim().toLowerCase();
+  if (!req) return true;
+  return (productos || []).some((s) => String(s).toLowerCase().includes(req));
+}
+
 // La IA a veces da un segundo que se pasa del largo del video: en ese caso no se usa (sin segundo ni captura).
 function segundoValido(x, evs) {
   const seg = Number(x.segundo);
@@ -378,14 +429,17 @@ async function evaluarGrupo(ctx, f, evs) {
   const tienda = tiendaDe(ctx, f.tienda_id);
   const toma = evs[0].toma;
   const tomaDef = ctx.tomas.find((t) => t.id === toma) || { id: toma, nombre: toma, instruccion: '' };
-  // Las preguntas "excluida" (fuera de la auditoría) no se mandan a la IA.
-  const preguntas = ctx.preguntas.filter((p) => p.toma === toma && p.tratamiento !== 'excluida' && aplicaATienda(p, tienda.tipo));
+  // Las preguntas "excluida" (fuera de la auditoría) no se mandan a la IA, y las de un producto puntual
+  // (columna "producto", p. ej. la butaca) solo si ese producto salió sorteado.
+  const productos = parseJson(f.productos, []);
+  const preguntas = ctx.preguntas.filter((p) => p.toma === toma && p.tratamiento !== 'excluida' && aplicaATienda(p, tienda.tipo)
+    && aplicaAProductos(p, productos));
   const umbral = Number(ctx.config.umbral_confianza);
   try {
     const videos = [];
     for (const ev of evs) videos.push(await descargar(ev.archivo_id));
     const duraciones = evs.map((ev) => Number(ev.segundos) || 0);
-    const r = await evaluarToma({ videos, duraciones, toma: tomaDef, preguntas, productos: parseJson(f.productos, []), tienda });
+    const r = await evaluarToma({ videos, duraciones, toma: tomaDef, preguntas, productos, mostrar: listaMostrar(tomaDef, f), tienda });
     const filas = r.respuestas.map((x) => ({
       id: nuevoId('R'), formulario_id: f.id, tienda_id: tienda.id, fecha: evs[0].creado_at || iso(new Date()),
       pregunta: x.pregunta, respuesta: x.respuesta, confianza: x.confianza,
@@ -505,7 +559,13 @@ async function reintentarPendientes(ctx, ahora = Date.now()) {
 export async function finalizar(ctx, f, { motivo = 'completo' } = {}) {
   const tienda = tiendaDe(ctx, f.tienda_id);
   const cruce = Math.random() < Number(ctx.config.cruce_camaras) ? 'SI' : 'NO';
-  await actualizarFilas('Formularios', [{ _row: f._row, estado: 'completado', completado_at: iso(new Date()), token: '', cruce_camaras: cruce }]);
+  const hechas = tomasHechas(ctx, f);
+  const faltantes = tomasDe(f).filter((id) => !hechas.has(id));
+  await actualizarFilas('Formularios', [{ _row: f._row, estado: 'completado', completado_at: iso(new Date()), token: '', cruce_camaras: cruce, tomas_faltantes: faltantes.join(',') }]);
+  Object.assign(f, { estado: 'completado', tomas_faltantes: faltantes.join(',') });
+  if (faltantes.length) {
+    await slack.avisarAuditoria(`${tienda.nombre} terminó el formulario ${f.id} sin las tomas ${faltantes.join(', ')}${motivo === 'tiempo' ? ' (se terminó el tiempo)' : ''}. Se pueden reenviar desde el panel.`);
+  }
   await slack.actualizarAviso({ canal: f.slack_channel, ts: f.slack_ts, texto: `Formulario completado${motivo === 'tiempo' ? ' (cerrado por tiempo)' : ''} · ${tienda.nombre}` });
   const porNum = Object.fromEntries(ctx.preguntas.map((p) => [p.num, p]));
   const resp = ctx.respuestas.filter((r) => r.formulario_id === f.id);
@@ -719,6 +779,28 @@ export async function reenviar(ctx, formId, usuario, cuando, baseUrl) {
     await despachar(ctx, fila, baseUrl);
   }
   return { ok: true, id: nuevo.id, programado_para: nuevo.programado_para };
+}
+
+// Reenvía solo las tomas que faltaron de un formulario que se cerró incompleto (botón del panel).
+// No cuenta como uno de los reenvíos "con otras tomas": es para completar lo que quedó pendiente.
+export async function reenviarPendientes(ctx, formId, usuario, baseUrl) {
+  const f = ctx.formularios.find((x) => x.id === formId);
+  if (!f) throw error(404, 'Formulario no encontrado');
+  const faltantes = tomasDe({ tomas: f.tomas_faltantes });
+  if (f.estado !== 'completado' || !faltantes.length) throw error(400, 'Este formulario no tiene tomas pendientes');
+  if (ctx.formularios.some((x) => x.origen_id === f.id && x.motivo_envio === 'pendientes' && x.estado !== 'cancelado' && x.estado !== 'vencido' && x.estado !== 'no_realizado')) {
+    throw error(400, 'Las tomas pendientes de este formulario ya se reenviaron');
+  }
+  const tienda = tiendaDe(ctx, f.tienda_id);
+  const nuevo = nuevoFormulario({
+    tienda, tipo: f.tipo, cuando: new Date(), reenviadoPor: usuario.email,
+    tomas: faltantes.join(','), productos: faltantes.includes('T3') ? parseJson(f.productos, []) : [], motivoEnvio: 'pendientes',
+  });
+  nuevo.origen_id = f.id;
+  await agregarFilas('Formularios', [nuevo]);
+  ctx.formularios = (await leerTablas(['Formularios'])).Formularios;
+  await despachar(ctx, ctx.formularios.find((x) => x.id === nuevo.id), baseUrl);
+  return { ok: true, id: nuevo.id, tomas: faltantes };
 }
 
 export async function marcarNoRealizado(ctx, formId) {

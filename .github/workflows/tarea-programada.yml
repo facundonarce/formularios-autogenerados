@@ -1,0 +1,29 @@
+# Tarea programada de la app: cada 5 minutos llama a /api/cron, que vence y cierra formularios,
+# reintenta evaluaciones de la IA y reportes a Slack, y (solo con envio_automatico = SI en Config)
+# programa los formularios semanales y mensuales.
+# Necesita el secreto CRON_SECRET del repo (Settings → Secrets and variables → Actions) con el
+# mismo valor que la variable CRON_SECRET de Vercel. Opcional: la variable APP_URL.
+name: Tarea programada
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch: {}
+concurrency:
+  group: tarea-programada
+  cancel-in-progress: false
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Llamar a /api/cron
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          APP_URL: ${{ vars.APP_URL || 'https://formularios-autogenerados.vercel.app' }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "::error::Falta el secreto CRON_SECRET en el repo (Settings → Secrets and variables → Actions)."
+            exit 1
+          fi
+          curl -fsS --max-time 300 -H "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/cron"
+          echo
