@@ -425,7 +425,7 @@ test('al despachar con T6 se guardan los sectores, evitando los del envío anter
   const tienda = ctx.tiendas[0];
   let hechos = 0;
   for (let i = 0; i < 40 && hechos < 5; i++) {
-    const previo = { id: `F-prev${i}`, tienda_id: tienda.id, tipo: 'semanal', enviado_at: '2026-12-01T10:00:00Z', tomas: 'T6', sectores: JSON.stringify(['Outlet', 'Scrap', 'Reservas', 'Devoluciones']) };
+    const previo = { id: `F-prev${i}`, tienda_id: tienda.id, tipo: 'semanal', enviado_at: '2026-12-01T10:00:00Z', tomas: 'T1', sectores: JSON.stringify(['Outlet', 'Scrap', 'Reservas', 'Devoluciones']) };
     const f = { id: `F-sect${i}`, tienda_id: tienda.id, tipo: 'semanal', reenvio_n: 0 };
     const c = { ...ctx, formularios: [previo, f] };
     await s.despachar(c, f, 'https://x');
