@@ -19,8 +19,8 @@ export const TOMAS = [
     instruccion: 'Filmá de cerca, una por una, las credenciales de todos los empleados que estén en la tienda en este momento, incluida la tuya. Que cada credencial se lea bien y que se vea también el uniforme. No hace falta enfocar la cara.',
     mostrar: "La credencial de cada empleado presente, de cerca y que se lea; El uniforme de cada empleado (remera, pantalón y calzado)" },
   { id: 'T6', nombre: 'Depósito', tipo: 'semanal', medio: 'video', segundos_min: 30,
-    instruccion: 'Recorré los pasillos y estanterías del depósito, acercándote a las etiquetas de las cajas. Mostrá también las escaleras, el sector de insumos y el cartel o demarcación de cada sector por estado: Esperando partes, Devoluciones, Reintegros, Reservas, Vendidos a retirar y Zona de control y descarga.',
-    mostrar: "Pasillos y estanterías completos; Etiquetas de las cajas, de cerca; Escaleras; Sector de insumos; Cartel o demarcación de cada sector por estado: Esperando partes, Devoluciones, Reintegros, Reservas, Vendidos a retirar y Zona de control y descarga" },
+    instruccion: 'Recorré los pasillos y estanterías del depósito, acercándote a las etiquetas de las cajas. Mostrá también las escaleras, el sector de insumos y, de cerca, el cartel de cada sector que te pedimos en la lista.',
+    mostrar: "Pasillos y estanterías completos; Etiquetas de las cajas, de cerca; Escaleras; Sector de insumos" },
   { id: 'T7', nombre: 'Baño', tipo: 'semanal', medio: 'video', segundos_min: 15,
     instruccion: 'Grabá el baño completo, mostrando papel, toallas, jabón y desodorante de ambiente.',
     mostrar: "Inodoro y piso; Lavatorio y espejo; Papel higiénico; Toallas de mano descartables; Jabón líquido; Desodorante de ambiente" },
@@ -48,6 +48,9 @@ export const TOMAS = [
 ];
 
 // Categorías y ubicaciones para armar los productos de T3.
+// Sectores por estado del depósito: todas las tiendas los tienen, cada uno con su cartel.
+// En cada auditoría se piden 3 o 4, rotando para que en dos auditorías con depósito se vean todos.
+export const SECTORES_DEPOSITO = ['Esperando partes', 'Outlet', 'Devoluciones', 'Scrap', 'Vendidos a retirar', 'Reservas', 'Zona de control y descarga'];
 export const PRODUCTOS_T3 = ['el cochecito', 'la butaca para auto', 'la cuna', 'la silla de comer', 'la mochila', 'el practicuna', 'el andador', 'la bañera'];
 export const UBICACIONES_T3 = ['más cerca de la caja', 'más cerca de la entrada', 'más alejado de la vidriera', 'en la tarima principal', 'más cerca del espejo'];
 
@@ -92,7 +95,7 @@ export const SHEET_SCHEMA = {
   Tomas: ['id', 'nombre', 'tipo', 'medio', 'segundos_min', 'instruccion', 'solo', 'mostrar'],
   Formularios: ['id', 'token', 'tienda_id', 'tipo', 'estado', 'programado_para', 'enviado_at', 'recordado_at', 'abierto_at', 'completado_at',
     'tomas', 'productos', 'codigo', 'origen_id', 'reenvio_n', 'reenviado_por', 'cancel_motivo', 'slack_channel', 'slack_ts', 'cruce_camaras', 'cruce_resultado', 'cruce_por',
-    'dni', 'selfie_id', 'iniciado_at', 'reporte_at', 'tomas_faltantes', 'motivo_envio'],
+    'dni', 'selfie_id', 'iniciado_at', 'reporte_at', 'tomas_faltantes', 'motivo_envio', 'sectores'],
   Evidencias: ['id', 'formulario_id', 'toma', 'archivo_id', 'url', 'segundos', 'codigo_ok', 'creado_at', 'evaluado_at', 'error'],
   Respuestas: ['id', 'formulario_id', 'tienda_id', 'fecha', 'pregunta', 'respuesta', 'confianza', 'motivo', 'segundo', 'revision', 'respuesta_final', 'revisado_por', 'revisado_at', 'captura'],
   Usuarios: ['email', 'nombre', 'rol'],

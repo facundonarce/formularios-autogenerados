@@ -146,6 +146,22 @@ export function elegirProductos({ productos, ubicaciones, n = 3, excluir = [], r
   return out;
 }
 
+// Sectores del depósito a mostrar: primero los que hace más tiempo que no se muestran (o nunca),
+// desempatando al azar. Se piden 3 o 4. `historial` son las listas de sectores pedidos, de la más reciente a la más vieja.
+export function elegirSectores({ sectores, historial = [], rng = Math.random, n = null }) {
+  const cant = n ?? (rng() < 0.5 ? 3 : 4);
+  const ultimaVez = (s) => {
+    const i = historial.findIndex((h) => (h || []).includes(s));
+    return i === -1 ? Infinity : i;
+  };
+  return sectores
+    .map((s) => ({ s, k: ultimaVez(s), r: rng() }))
+    .sort((a, b) => (b.k - a.k) || (a.r - b.r))
+    .slice(0, Math.min(cant, sectores.length))
+    .map((x) => x.s)
+    .sort((a, b) => sectores.indexOf(a) - sectores.indexOf(b));
+}
+
 /* ---------------- Fechas y zonas horarias ---------------- */
 
 export function partesLocales(date, timeZone) {

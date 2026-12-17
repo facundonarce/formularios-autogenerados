@@ -1,7 +1,7 @@
 // Servicio central: programación, envío, apertura, tomas, cierre, cancelación y reenvío de formularios.
-import { CONFIG_DEFAULT, PRODUCTOS_T3, UBICACIONES_T3, MODULOS } from '../../shared/catalog.js';
+import { CONFIG_DEFAULT, PRODUCTOS_T3, UBICACIONES_T3, SECTORES_DEPOSITO, MODULOS } from '../../shared/catalog.js';
 import {
-  elegirTomas, elegirProductos, programarSemana, proximaFranja, partesLocales, lunesDe, sumarDias,
+  elegirTomas, elegirProductos, elegirSectores, programarSemana, proximaFranja, partesLocales, lunesDe, sumarDias,
   randomToken, randomCode, esNegativa, calcularPuntaje, pct, aplicaATienda, norm, NO_RELEVABLE,
 } from '../../shared/logic.js';
 import { leerTablas, agregarFilas, actualizarFilas, parseJson, configDesde, preguntasDesde, tomasDesde } from './sheets.js';
@@ -67,10 +67,11 @@ export function cadena(ctx, form) {
   return ctx.formularios.filter((f) => f.id === raiz || f.origen_id === raiz);
 }
 
-export function nuevoFormulario({ tienda, tipo, cuando, origen = null, reenvioN = 0, reenviadoPor = '', tomas = '', productos = '', motivoEnvio = '' }) {
+export function nuevoFormulario({ tienda, tipo, cuando, origen = null, reenvioN = 0, reenviadoPor = '', tomas = '', productos = '', motivoEnvio = '', sectores = '' }) {
   return {
     tomas,
     productos,
+    sectores,
     motivo_envio: motivoEnvio,
     id: nuevoId('F'),
     token: '',
@@ -90,10 +91,12 @@ export async function despachar(ctx, form, baseUrl) {
   const ahora = new Date();
   let tomas;
   let productos = [];
+  let sectores = [];
   if (form.motivo_envio === 'pendientes' && form.tomas) {
-    // Reenvío de las tomas que faltaron: van las mismas (y los mismos productos si falta T3).
+    // Reenvío de las tomas que faltaron: van las mismas (y los mismos productos y sectores si faltan T3 o T6).
     tomas = tomasDe(form);
     productos = parseJson(form.productos, []);
+    sectores = parseJson(form.sectores, []);
   } else if (form.tipo === 'mensual') {
     tomas = ctx.tomas.filter((t) => t.tipo === 'mensual' && (!t.solo || t.solo === tienda.tipo)).map((t) => t.id);
   } else {
@@ -117,6 +120,7 @@ export async function despachar(ctx, form, baseUrl) {
     });
     if (tomas.includes('T3')) productos = elegirProductos({ productos: PRODUCTOS_T3, ubicaciones: UBICACIONES_T3, excluir: excluirProd });
   }
+  if (tomas.includes('T6') && !sectores.length) sectores = elegirSectores({ sectores: SECTORES_DEPOSITO, historial: historialSectores(ctx, tienda.id, form.id) });
   const token = randomToken(28);
   const codigo = randomCode();
   const canal = tienda.slack_channel || process.env.SLACK_FALLBACK_CHANNEL || '';
@@ -125,7 +129,7 @@ export async function despachar(ctx, form, baseUrl) {
     minutosApertura: ctx.config.ventana_apertura_min, esReenvio: Number(form.reenvio_n) > 0,
   });
   const cambios = {
-    _row: form._row, token, codigo, tomas: tomas.join(','), productos, estado: 'enviado',
+    _row: form._row, token, codigo, tomas: tomas.join(','), productos, sectores, estado: 'enviado',
     enviado_at: iso(ahora), slack_channel: msg.channel || canal, slack_ts: msg.ts || '',
   };
   if (form._row) await actualizarFilas('Formularios', [cambios]);
@@ -235,6 +239,20 @@ export async function tick(baseUrl, ahora = new Date()) {
 
 /* ---------------- Flujo en la tablet ---------------- */
 
+// Sectores del depósito pedidos en los formularios anteriores de la tienda, del más reciente al más viejo.
+export function historialSectores(ctx, tiendaId, sinId = '') {
+  return ctx.formularios
+    .filter((f) => f.id !== sinId && f.tienda_id === tiendaId && f.enviado_at && parseJson(f.sectores, []).length)
+    .sort((a, b) => String(b.enviado_at).localeCompare(String(a.enviado_at)))
+    .map((f) => parseJson(f.sectores, []));
+}
+
+// Sectores a mostrar en T6. Los formularios enviados antes de la rotación no los tienen: ahí van todos.
+export function sectoresDe(f) {
+  const s = parseJson(f?.sectores, []);
+  return s.length ? s : SECTORES_DEPOSITO;
+}
+
 // Lo que hay que filmar en una toma (columna "mostrar" de Tomas, separado por ";"). En T3 se suman los productos sorteados.
 export function listaMostrar(t, f) {
   const base = String(t.mostrar || '').split(';').map((s) => s.trim()).filter(Boolean);
@@ -242,6 +260,7 @@ export function listaMostrar(t, f) {
     const prods = parseJson(f?.productos, []).map((s) => `${s.charAt(0).toUpperCase()}${s.slice(1)}, con su precio`);
     return [...prods, ...base];
   }
+  if (t.id === 'T6') return [...base, ...sectoresDe(f).map((x) => `Cartel del sector "${x}", de cerca`)];
   return base;
 }
 
@@ -281,7 +300,7 @@ function payloadTablet(ctx, f) {
     minutos: Number(ctx.config.ventana_completar_min),
     minutos_ultima: Math.max(Number(ctx.config.ventana_completar_min), Number(ctx.config.ventana_ultima_toma_min) || 0),
     max_video_seg: Number(ctx.config.max_video_seg) || 120,
-    productos: parseJson(f.productos, []),
+    productos: parseJson(f.productos, []), sectores: parseJson(f.sectores, []),
     tomas: ids.map((id) => {
       const t = ctx.tomas.find((x) => x.id === id) || { id, nombre: id, instruccion: '' };
       return { id, nombre: t.nombre, instruccion: t.instruccion, mostrar: listaMostrar(t, f), hecha: hechas.has(id) };
@@ -432,8 +451,11 @@ async function evaluarGrupo(ctx, f, evs) {
   // Las preguntas "excluida" (fuera de la auditoría) no se mandan a la IA, y las de un producto puntual
   // (columna "producto", p. ej. la butaca) solo si ese producto salió sorteado.
   const productos = parseJson(f.productos, []);
+  // En el criterio, {sectores} se reemplaza por los sectores del depósito pedidos en este formulario.
+  const sectores = sectoresDe(f).join(', ');
   const preguntas = ctx.preguntas.filter((p) => p.toma === toma && p.tratamiento !== 'excluida' && aplicaATienda(p, tienda.tipo)
-    && aplicaAProductos(p, productos));
+    && aplicaAProductos(p, productos))
+    .map((p) => (String(p.criterio || '').includes('{sectores}') ? { ...p, criterio: p.criterio.replaceAll('{sectores}', sectores) } : p));
   const umbral = Number(ctx.config.umbral_confianza);
   try {
     const videos = [];
@@ -799,6 +821,7 @@ export async function reenviarPendientes(ctx, formId, usuario, baseUrl) {
   const nuevo = nuevoFormulario({
     tienda, tipo: f.tipo, cuando: new Date(), reenviadoPor: usuario.email,
     tomas: faltantes.join(','), productos: faltantes.includes('T3') ? parseJson(f.productos, []) : [], motivoEnvio: 'pendientes',
+    sectores: faltantes.includes('T6') ? parseJson(f.sectores, []) : [],
   });
   nuevo.origen_id = f.id;
   await agregarFilas('Formularios', [nuevo]);
@@ -838,7 +861,7 @@ export function dataset(ctx, baseUrl = '') {
     preguntas: ctx.preguntas,
     tomas: ctx.tomas,
     formularios: ctx.formularios.map(({ token, codigo, _row, ...f }) => ({
-      ...f, productos: parseJson(f.productos, []),
+      ...f, productos: parseJson(f.productos, []), sectores: parseJson(f.sectores, []),
       link: token && ['enviado', 'abierto'].includes(f.estado) ? `${baseUrl}/f/${token}` : '',
     })),
     tiendas: ctx.tiendas.map(({ _row, ...t }) => ({ ...t, link_tablet: t.clave ? `${baseUrl}/t/${t.clave}` : '' })),

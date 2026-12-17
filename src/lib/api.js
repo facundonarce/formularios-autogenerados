@@ -1,7 +1,7 @@
 // Cliente de datos. En modo demo (VITE_DEMO=true) todo corre en memoria con datos de ejemplo.
 import { generarDemo } from '../demo/mock.js';
-import { TOMAS, CONFIG_DEFAULT, PRODUCTOS_T3, UBICACIONES_T3 } from '../../shared/catalog.js';
-import { elegirTomas, elegirProductos, proximaFranja } from '../../shared/logic.js';
+import { TOMAS, CONFIG_DEFAULT, PRODUCTOS_T3, UBICACIONES_T3, SECTORES_DEPOSITO } from '../../shared/catalog.js';
+import { elegirTomas, elegirProductos, elegirSectores, proximaFranja } from '../../shared/logic.js';
 
 export const DEMO = import.meta.env.VITE_DEMO === 'true';
 
@@ -56,6 +56,7 @@ async function accionDemo(b) {
       reenviado_por: USUARIO_DEMO.email, programado_para: cuando.toISOString(),
       estado: b.cuando === 'ahora' ? 'enviado' : 'programado', enviado_at: b.cuando === 'ahora' ? new Date().toISOString() : '',
       tomas: tomas.join(','), productos: tomas.includes('T3') ? elegirProductos({ productos: PRODUCTOS_T3, ubicaciones: UBICACIONES_T3 }) : [],
+      sectores: tomas.includes('T6') ? elegirSectores({ sectores: SECTORES_DEPOSITO }) : [],
     };
     db.formularios.push(nuevo);
     return { ok: true, id: nuevo.id };
@@ -143,7 +144,8 @@ export const api = {
       const tomas = ['T3', 'T1', 'T6', 'T5'].map((id) => {
         const t = TOMAS.find((x) => x.id === id);
         const base = String(t.mostrar || '').split(';').map((s) => s.trim()).filter(Boolean);
-        return { ...t, mostrar: id === 'T3' ? [...productos.map((p) => `${p}, con su precio`), ...base] : base, hecha: false };
+        const sectores = ['Esperando partes', 'Scrap', 'Reservas', 'Zona de control y descarga'].map((x) => `Cartel del sector "${x}", de cerca`);
+        return { ...t, mostrar: id === 'T3' ? [...productos.map((p) => `${p}, con su precio`), ...base] : id === 'T6' ? [...base, ...sectores] : base, hecha: false };
       });
       return {
         id: 'F-DEMO', tienda: { nombre: 'Tienda Recoleta', pais: 'Argentina' }, tipo: 'semanal', codigo: '4821',

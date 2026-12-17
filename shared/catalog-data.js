@@ -983,7 +983,7 @@ export const PREGUNTAS = [
  },
  {
   "num": 132,
-  "texto": "¿Se encuentra el depósito sectorizado por estado? (Esperando partes - Devoluciones - Reintegros - Reservas - Vendidos a retirar - Zona de control y descarga)",
+  "texto": "¿Se encuentra el depósito sectorizado por estado? (Esperando partes - Outlet - Devoluciones - Scrap - Vendidos a retirar - Reservas - Zona de control y descarga)",
   "modulo": "Depósito",
   "impacto": "Medio",
   "positivo": "SI",
@@ -992,9 +992,9 @@ export const PREGUNTAS = [
   "tratamiento": "azar",
   "toma": "T6",
   "incumplimiento_2026": 0.095,
-  "texto_incidencia": "El depósito no se encuentra sectorizado (Esperando partes - Devoluciones - Reintegros - Reservas - Vendidos a retirar - Zona de control y descarga)",
+  "texto_incidencia": "El depósito no se encuentra sectorizado por estado: faltan carteles de sectores",
   "producto": "",
-  "criterio": "Respondé Si solo si se ven señalizados (con cartel o demarcación en el piso o la estantería) TODOS los sectores por estado: Esperando partes, Devoluciones, Reintegros, Reservas, Vendidos a retirar y Zona de control y descarga. Un solo sector señalizado no alcanza. Si falta alguno, respondé No y nombrá en el motivo cuáles no se vieron."
+  "criterio": "En esta auditoría se pidieron solo estos sectores: {sectores}. Evaluá únicamente esos: no pidas ni nombres los demás. Respondé Si solo si se ve el cartel de CADA UNO de los sectores pedidos. Si falta el cartel de alguno o no se mostró, respondé No y nombrá en el motivo cuáles faltaron. En el motivo nombrá también los carteles que sí se vieron."
  },
  {
   "num": 133,

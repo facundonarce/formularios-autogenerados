@@ -385,3 +385,54 @@ test('con envio_automatico en NO la tarea programada no programa formularios', a
   assert.equal(db.Formularios.length, antes);
   fila.valor = 'SI';
 });
+
+test('depósito: se piden 3 o 4 sectores y rotan para que en dos auditorías se vean todos', async () => {
+  const { elegirSectores, mulberry32 } = await import('../shared/logic.js');
+  const { SECTORES_DEPOSITO } = await import('../shared/catalog.js');
+  assert.equal(SECTORES_DEPOSITO.length, 7);
+  for (let seed = 1; seed <= 200; seed++) {
+    const rng = mulberry32(seed);
+    const a = elegirSectores({ sectores: SECTORES_DEPOSITO, rng });
+    const b = elegirSectores({ sectores: SECTORES_DEPOSITO, historial: [a], rng });
+    assert.ok(a.length === 3 || a.length === 4);
+    assert.ok(b.length === 3 || b.length === 4);
+    // Lo de la segunda sale primero de lo que no se mostró en la primera.
+    const nuevos = SECTORES_DEPOSITO.filter((x) => !a.includes(x));
+    assert.ok(b.filter((x) => nuevos.includes(x)).length === Math.min(b.length, nuevos.length));
+    if (a.length + b.length >= 7) assert.equal(new Set([...a, ...b]).size, 7);
+    // La tercera arranca por lo que hace más tiempo que no se pide.
+    const c = elegirSectores({ sectores: SECTORES_DEPOSITO, historial: [b, a], rng });
+    const nunca = SECTORES_DEPOSITO.filter((x) => !a.includes(x) && !b.includes(x));
+    const soloA = a.filter((x) => !b.includes(x));
+    assert.equal(c.filter((x) => nunca.includes(x)).length, Math.min(c.length, nunca.length));
+    assert.equal(c.filter((x) => soloA.includes(x)).length, Math.min(c.length - Math.min(c.length, nunca.length), soloA.length));
+  }
+});
+
+test('T6 muestra solo los carteles de los sectores pedidos y el criterio de la 132 los nombra', () => {
+  const t6 = { id: 'T6', mostrar: 'Escaleras; Sector de insumos' };
+  const l = s.listaMostrar(t6, { sectores: JSON.stringify(['Outlet', 'Scrap', 'Reservas']) });
+  assert.deepEqual(l, ['Escaleras', 'Sector de insumos', 'Cartel del sector "Outlet", de cerca', 'Cartel del sector "Scrap", de cerca', 'Cartel del sector "Reservas", de cerca']);
+  // Formularios de antes de la rotación: se piden todos.
+  assert.equal(s.listaMostrar(t6, {}).length, 2 + 7);
+  const p132 = PREGUNTAS.find((p) => p.num === 132);
+  assert.ok(p132.criterio.includes('{sectores}'));
+  assert.ok(!/Reintegros/.test(p132.texto));
+});
+
+test('al despachar con T6 se guardan los sectores, evitando los del envío anterior', async () => {
+  const ctx = await s.cargar();
+  const tienda = ctx.tiendas[0];
+  let hechos = 0;
+  for (let i = 0; i < 40 && hechos < 5; i++) {
+    const previo = { id: `F-prev${i}`, tienda_id: tienda.id, tipo: 'semanal', enviado_at: '2026-12-01T10:00:00Z', tomas: 'T6', sectores: JSON.stringify(['Outlet', 'Scrap', 'Reservas', 'Devoluciones']) };
+    const f = { id: `F-sect${i}`, tienda_id: tienda.id, tipo: 'semanal', reenvio_n: 0 };
+    const c = { ...ctx, formularios: [previo, f] };
+    await s.despachar(c, f, 'https://x');
+    if (!f.tomas.includes('T6')) continue;
+    hechos++;
+    assert.ok(f.sectores.length === 3 || f.sectores.length === 4);
+    assert.ok(['Esperando partes', 'Vendidos a retirar', 'Zona de control y descarga'].every((x) => f.sectores.includes(x)));
+  }
+  assert.ok(hechos > 0, 'salió T6 en algún despacho');
+});

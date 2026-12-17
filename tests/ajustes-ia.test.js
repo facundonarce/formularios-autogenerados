@@ -47,7 +47,7 @@ test('pregunta nueva de productos solicitados y criterio detallado del depósito
   const p200 = PREGUNTAS.find((p) => p.num === 200);
   assert.equal(p200.toma, 'T3');
   assert.match(p200.criterio, /falta alguno/);
-  assert.match(PREGUNTAS.find((p) => p.num === 132).criterio, /TODOS los sectores/);
+  assert.match(PREGUNTAS.find((p) => p.num === 132).criterio, /CADA UNO de los sectores pedidos/);
   assert.equal(PREGUNTAS.find((p) => p.num === 108).producto, 'butaca para auto');
   for (const t of TOMAS) assert.ok(t.mostrar, `${t.id} tiene lista de lo que hay que mostrar`);
 });
@@ -66,4 +66,10 @@ test('el prompt pide evidencia concreta y marca lo que no se mostró sin segundo
   assert.match(txt, /evidencia concreta, también cuando todo está bien/);
   assert.match(txt, /no_mostrado: true/);
   assert.match(txt, /cuántos empleados se ven y cuántos llevan credencial/);
+});
+
+test('T6 ya no lista todos los sectores fijos en la instrucción', () => {
+  const t6 = TOMAS.find((t) => t.id === 'T6');
+  assert.ok(!/Reintegros|Esperando partes/.test(t6.instruccion + t6.mostrar));
+  assert.match(t6.instruccion, /cartel de cada sector que te pedimos/);
 });

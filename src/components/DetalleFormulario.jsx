@@ -71,6 +71,12 @@ export default function DetalleFormulario({ form, onCerrar }) {
             <ul className="text-xs text-tx2 list-disc pl-4 space-y-0.5">{form.productos.map((p) => <li key={p}>{p}</li>)}</ul>
           </div>
         )}
+        {form.sectores?.length > 0 && (
+          <div className="mt-4">
+            <div className="text-[10px] uppercase font-bold text-muted mb-1">Sectores del depósito pedidos en T6</div>
+            <div className="text-xs text-tx2">{form.sectores.join(' · ')}</div>
+          </div>
+        )}
       </Card>
 
       {conError > 0 && (
