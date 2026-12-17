@@ -71,5 +71,6 @@ test('el prompt pide evidencia concreta y marca lo que no se mostró sin segundo
 test('T6 ya no lista todos los sectores fijos en la instrucción', () => {
   const t6 = TOMAS.find((t) => t.id === 'T6');
   assert.ok(!/Reintegros|Esperando partes/.test(t6.instruccion + t6.mostrar));
-  assert.match(t6.instruccion, /cartel de cada sector que te pedimos/);
+  assert.match(t6.instruccion, /cartel de cada sector por estado que te pedimos/);
+  assert.match(t6.instruccion, /levantá el pallet/);
 });

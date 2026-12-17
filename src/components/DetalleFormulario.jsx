@@ -77,6 +77,12 @@ export default function DetalleFormulario({ form, onCerrar }) {
             <div className="text-xs text-tx2">{form.sectores.join(' · ')}</div>
           </div>
         )}
+        {form.sectores_stock?.length > 0 && (
+          <div className="mt-4">
+            <div className="text-[10px] uppercase font-bold text-muted mb-1">Sectores de producto pedidos en T6</div>
+            <div className="text-xs text-tx2">{form.sectores_stock.join(' · ')}</div>
+          </div>
+        )}
       </Card>
 
       {conError > 0 && (

@@ -1,5 +1,5 @@
 // Datos de ejemplo para el modo demo: 30 tiendas, 7 semanas de formularios y respuestas.
-import { PREGUNTAS, TIENDAS, TOMAS, CONFIG_DEFAULT, USUARIOS, PRODUCTOS_T3, UBICACIONES_T3, SECTORES_DEPOSITO } from '../../shared/catalog.js';
+import { PREGUNTAS, TIENDAS, TOMAS, CONFIG_DEFAULT, USUARIOS, PRODUCTOS_T3, UBICACIONES_T3, SECTORES_DEPOSITO, SECTORES_STOCK } from '../../shared/catalog.js';
 import { mulberry32, elegirTomas, elegirProductos, elegirSectores, programarSemana, proximaFranja, aplicaATienda, partesLocales } from '../../shared/logic.js';
 
 export function generarDemo(ahora = new Date()) {
@@ -64,6 +64,7 @@ export function generarDemo(ahora = new Date()) {
     f.tomas = elegirTomas({ tomas: TOMAS, n: 4, excluir, rng, forzarT3: !excluir.includes('T3') }).join(',');
     if (f.tomas.includes('T3')) f.productos = elegirProductos({ productos: PRODUCTOS_T3, ubicaciones: UBICACIONES_T3, rng });
     if (f.tomas.includes('T6')) f.sectores = elegirSectores({ sectores: SECTORES_DEPOSITO, rng });
+    if (f.tomas.includes('T6')) f.sectores_stock = elegirSectores({ sectores: SECTORES_STOCK, rng, n: 3 });
     f.enviado_at = cuando.toISOString();
   }
 

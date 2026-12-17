@@ -412,9 +412,15 @@ test('depósito: se piden 3 o 4 sectores y rotan para que en dos auditorías se 
 test('T6 muestra solo los carteles de los sectores pedidos y el criterio de la 132 los nombra', () => {
   const t6 = { id: 'T6', mostrar: 'Escaleras; Sector de insumos' };
   const l = s.listaMostrar(t6, { sectores: JSON.stringify(['Outlet', 'Scrap', 'Reservas']) });
-  assert.deepEqual(l, ['Escaleras', 'Sector de insumos', 'Cartel del sector "Outlet", de cerca', 'Cartel del sector "Scrap", de cerca', 'Cartel del sector "Reservas", de cerca']);
+  assert.deepEqual(l.slice(0, 5), ['Escaleras', 'Sector de insumos', 'Cartel del sector "Outlet", de cerca', 'Cartel del sector "Scrap", de cerca', 'Cartel del sector "Reservas", de cerca']);
+  const l2 = s.listaMostrar(t6, { sectores: JSON.stringify(['Outlet']), sectores_stock: JSON.stringify(['Cunas', 'Porteo', 'Lactancia']) });
+  assert.deepEqual(l2.slice(3), ['Sector de Cunas dentro del stock', 'Sector de Porteo dentro del stock', 'Sector de Lactancia dentro del stock']);
+  assert.ok(PREGUNTAS.find((p) => p.num === 131).criterio.includes('{sectores_stock}'));
+  const p201 = PREGUNTAS.find((p) => p.num === 201);
+  assert.equal(p201.toma, 'T6');
+  assert.match(p201.criterio, /No se mostró debajo del pallet/);
   // Formularios de antes de la rotación: se piden todos.
-  assert.equal(s.listaMostrar(t6, {}).length, 2 + 7);
+  assert.equal(s.listaMostrar(t6, {}).length, 2 + 7 + 10);
   const p132 = PREGUNTAS.find((p) => p.num === 132);
   assert.ok(p132.criterio.includes('{sectores}'));
   assert.ok(!/Reintegros/.test(p132.texto));
@@ -422,17 +428,26 @@ test('T6 muestra solo los carteles de los sectores pedidos y el criterio de la 1
 
 test('al despachar con T6 se guardan los sectores, evitando los del envío anterior', async () => {
   const ctx = await s.cargar();
-  const tienda = ctx.tiendas[0];
+  const tienda = { ...ctx.tiendas[0], pais: 'Argentina' };
   let hechos = 0;
   for (let i = 0; i < 40 && hechos < 5; i++) {
     const previo = { id: `F-prev${i}`, tienda_id: tienda.id, tipo: 'semanal', enviado_at: '2026-12-01T10:00:00Z', tomas: 'T1', sectores: JSON.stringify(['Outlet', 'Scrap', 'Reservas', 'Devoluciones']) };
     const f = { id: `F-sect${i}`, tienda_id: tienda.id, tipo: 'semanal', reenvio_n: 0 };
-    const c = { ...ctx, formularios: [previo, f] };
+    const c = { ...ctx, tiendas: [tienda], formularios: [previo, f] };
     await s.despachar(c, f, 'https://x');
     if (!f.tomas.includes('T6')) continue;
     hechos++;
     assert.ok(f.sectores.length === 3 || f.sectores.length === 4);
     assert.ok(['Esperando partes', 'Vendidos a retirar', 'Zona de control y descarga'].every((x) => f.sectores.includes(x)));
+    assert.equal(f.sectores_stock.length, 3);
+    assert.equal(f.sectores.includes('Partes'), false, 'Partes solo en LATAM');
   }
   assert.ok(hechos > 0, 'salió T6 en algún despacho');
+});
+
+test('Partes solo para tiendas fuera de Argentina', async () => {
+  const { sectoresDeTienda } = await import('../shared/catalog.js');
+  assert.equal(sectoresDeTienda({ pais: 'Argentina' }).includes('Partes'), false);
+  assert.equal(sectoresDeTienda({ pais: 'Paraguay' }).includes('Partes'), true);
+  assert.equal(sectoresDeTienda({ pais: 'Paraguay' }).length, 8);
 });

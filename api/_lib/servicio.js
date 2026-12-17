@@ -1,5 +1,5 @@
 // Servicio central: programación, envío, apertura, tomas, cierre, cancelación y reenvío de formularios.
-import { CONFIG_DEFAULT, PRODUCTOS_T3, UBICACIONES_T3, SECTORES_DEPOSITO, MODULOS } from '../../shared/catalog.js';
+import { CONFIG_DEFAULT, PRODUCTOS_T3, UBICACIONES_T3, SECTORES_DEPOSITO, SECTORES_STOCK, sectoresDeTienda, MODULOS } from '../../shared/catalog.js';
 import {
   elegirTomas, elegirProductos, elegirSectores, programarSemana, proximaFranja, partesLocales, lunesDe, sumarDias,
   randomToken, randomCode, esNegativa, calcularPuntaje, pct, aplicaATienda, norm, NO_RELEVABLE,
@@ -67,11 +67,12 @@ export function cadena(ctx, form) {
   return ctx.formularios.filter((f) => f.id === raiz || f.origen_id === raiz);
 }
 
-export function nuevoFormulario({ tienda, tipo, cuando, origen = null, reenvioN = 0, reenviadoPor = '', tomas = '', productos = '', motivoEnvio = '', sectores = '' }) {
+export function nuevoFormulario({ tienda, tipo, cuando, origen = null, reenvioN = 0, reenviadoPor = '', tomas = '', productos = '', motivoEnvio = '', sectores = '', sectoresStock = '' }) {
   return {
     tomas,
     productos,
     sectores,
+    sectores_stock: sectoresStock,
     motivo_envio: motivoEnvio,
     id: nuevoId('F'),
     token: '',
@@ -92,11 +93,13 @@ export async function despachar(ctx, form, baseUrl) {
   let tomas;
   let productos = [];
   let sectores = [];
+  let sectoresStock = [];
   if (form.motivo_envio === 'pendientes' && form.tomas) {
     // Reenvío de las tomas que faltaron: van las mismas (y los mismos productos y sectores si faltan T3 o T6).
     tomas = tomasDe(form);
     productos = parseJson(form.productos, []);
     sectores = parseJson(form.sectores, []);
+    sectoresStock = parseJson(form.sectores_stock, []);
   } else if (form.tipo === 'mensual') {
     tomas = ctx.tomas.filter((t) => t.tipo === 'mensual' && (!t.solo || t.solo === tienda.tipo)).map((t) => t.id);
   } else {
@@ -120,7 +123,10 @@ export async function despachar(ctx, form, baseUrl) {
     });
     if (tomas.includes('T3')) productos = elegirProductos({ productos: PRODUCTOS_T3, ubicaciones: UBICACIONES_T3, excluir: excluirProd });
   }
-  if (tomas.includes('T6') && !sectores.length) sectores = elegirSectores({ sectores: SECTORES_DEPOSITO, historial: historialSectores(ctx, tienda.id, form.id) });
+  if (tomas.includes('T6') && !sectores.length) sectores = elegirSectores({ sectores: sectoresDeTienda(tienda), historial: historialSectores(ctx, tienda.id, form.id) });
+  if (tomas.includes('T6') && !sectoresStock.length) {
+    sectoresStock = elegirSectores({ sectores: SECTORES_STOCK, historial: historialSectores(ctx, tienda.id, form.id, 'sectores_stock'), n: 3 });
+  }
   const token = randomToken(28);
   const codigo = randomCode();
   const canal = tienda.slack_channel || process.env.SLACK_FALLBACK_CHANNEL || '';
@@ -129,7 +135,7 @@ export async function despachar(ctx, form, baseUrl) {
     minutosApertura: ctx.config.ventana_apertura_min, esReenvio: Number(form.reenvio_n) > 0,
   });
   const cambios = {
-    _row: form._row, token, codigo, tomas: tomas.join(','), productos, sectores, estado: 'enviado',
+    _row: form._row, token, codigo, tomas: tomas.join(','), productos, sectores, sectores_stock: sectoresStock, estado: 'enviado',
     enviado_at: iso(ahora), slack_channel: msg.channel || canal, slack_ts: msg.ts || '',
   };
   if (form._row) await actualizarFilas('Formularios', [cambios]);
@@ -240,17 +246,21 @@ export async function tick(baseUrl, ahora = new Date()) {
 /* ---------------- Flujo en la tablet ---------------- */
 
 // Sectores del depósito pedidos en los formularios anteriores de la tienda, del más reciente al más viejo.
-export function historialSectores(ctx, tiendaId, sinId = '') {
+export function historialSectores(ctx, tiendaId, sinId = '', campo = 'sectores') {
   return ctx.formularios
-    .filter((f) => f.id !== sinId && f.tienda_id === tiendaId && f.enviado_at && parseJson(f.sectores, []).length)
+    .filter((f) => f.id !== sinId && f.tienda_id === tiendaId && f.enviado_at && parseJson(f[campo], []).length)
     .sort((a, b) => String(b.enviado_at).localeCompare(String(a.enviado_at)))
-    .map((f) => parseJson(f.sectores, []));
+    .map((f) => parseJson(f[campo], []));
 }
 
 // Sectores a mostrar en T6. Los formularios enviados antes de la rotación no los tienen: ahí van todos.
 export function sectoresDe(f) {
   const s = parseJson(f?.sectores, []);
   return s.length ? s : SECTORES_DEPOSITO;
+}
+export function sectoresStockDe(f) {
+  const s = parseJson(f?.sectores_stock, []);
+  return s.length ? s : SECTORES_STOCK;
 }
 
 // Lo que hay que filmar en una toma (columna "mostrar" de Tomas, separado por ";"). En T3 se suman los productos sorteados.
@@ -260,7 +270,9 @@ export function listaMostrar(t, f) {
     const prods = parseJson(f?.productos, []).map((s) => `${s.charAt(0).toUpperCase()}${s.slice(1)}, con su precio`);
     return [...prods, ...base];
   }
-  if (t.id === 'T6') return [...base, ...sectoresDe(f).map((x) => `Cartel del sector "${x}", de cerca`)];
+  if (t.id === 'T6') {
+    return [...base, ...sectoresDe(f).map((x) => `Cartel del sector "${x}", de cerca`), ...sectoresStockDe(f).map((x) => `Sector de ${x} dentro del stock`)];
+  }
   return base;
 }
 
@@ -300,7 +312,7 @@ function payloadTablet(ctx, f) {
     minutos: Number(ctx.config.ventana_completar_min),
     minutos_ultima: Math.max(Number(ctx.config.ventana_completar_min), Number(ctx.config.ventana_ultima_toma_min) || 0),
     max_video_seg: Number(ctx.config.max_video_seg) || 120,
-    productos: parseJson(f.productos, []), sectores: parseJson(f.sectores, []),
+    productos: parseJson(f.productos, []), sectores: parseJson(f.sectores, []), sectores_stock: parseJson(f.sectores_stock, []),
     tomas: ids.map((id) => {
       const t = ctx.tomas.find((x) => x.id === id) || { id, nombre: id, instruccion: '' };
       return { id, nombre: t.nombre, instruccion: t.instruccion, mostrar: listaMostrar(t, f), hecha: hechas.has(id) };
@@ -451,11 +463,12 @@ async function evaluarGrupo(ctx, f, evs) {
   // Las preguntas "excluida" (fuera de la auditoría) no se mandan a la IA, y las de un producto puntual
   // (columna "producto", p. ej. la butaca) solo si ese producto salió sorteado.
   const productos = parseJson(f.productos, []);
-  // En el criterio, {sectores} se reemplaza por los sectores del depósito pedidos en este formulario.
+  // En el criterio, {sectores} y {sectores_stock} se reemplazan por los sectores del depósito pedidos en este formulario.
   const sectores = sectoresDe(f).join(', ');
+  const sectoresStock = sectoresStockDe(f).join(', ');
   const preguntas = ctx.preguntas.filter((p) => p.toma === toma && p.tratamiento !== 'excluida' && aplicaATienda(p, tienda.tipo)
     && aplicaAProductos(p, productos))
-    .map((p) => (String(p.criterio || '').includes('{sectores}') ? { ...p, criterio: p.criterio.replaceAll('{sectores}', sectores) } : p));
+    .map((p) => (String(p.criterio || '').includes('{sectores') ? { ...p, criterio: p.criterio.replaceAll('{sectores_stock}', sectoresStock).replaceAll('{sectores}', sectores) } : p));
   const umbral = Number(ctx.config.umbral_confianza);
   try {
     const videos = [];
@@ -822,6 +835,7 @@ export async function reenviarPendientes(ctx, formId, usuario, baseUrl) {
     tienda, tipo: f.tipo, cuando: new Date(), reenviadoPor: usuario.email,
     tomas: faltantes.join(','), productos: faltantes.includes('T3') ? parseJson(f.productos, []) : [], motivoEnvio: 'pendientes',
     sectores: faltantes.includes('T6') ? parseJson(f.sectores, []) : [],
+    sectoresStock: faltantes.includes('T6') ? parseJson(f.sectores_stock, []) : [],
   });
   nuevo.origen_id = f.id;
   await agregarFilas('Formularios', [nuevo]);
@@ -861,7 +875,7 @@ export function dataset(ctx, baseUrl = '') {
     preguntas: ctx.preguntas,
     tomas: ctx.tomas,
     formularios: ctx.formularios.map(({ token, codigo, _row, ...f }) => ({
-      ...f, productos: parseJson(f.productos, []), sectores: parseJson(f.sectores, []),
+      ...f, productos: parseJson(f.productos, []), sectores: parseJson(f.sectores, []), sectores_stock: parseJson(f.sectores_stock, []),
       link: token && ['enviado', 'abierto'].includes(f.estado) ? `${baseUrl}/f/${token}` : '',
     })),
     tiendas: ctx.tiendas.map(({ _row, ...t }) => ({ ...t, link_tablet: t.clave ? `${baseUrl}/t/${t.clave}` : '' })),

@@ -979,11 +979,11 @@ export const PREGUNTAS = [
   "incumplimiento_2026": 0.062,
   "texto_incidencia": "No se encuentra el depósito sectorizado por producto",
   "producto": "",
-  "criterio": ""
+  "criterio": "En esta auditoría se pidieron solo estos sectores de producto del stock: {sectores_stock}. Evaluá únicamente esos. Respondé Si solo si cada uno se ve como un sector propio, con los productos de esa categoría agrupados y sin productos de otras categorías mezclados. Si alguno no se mostró o está mezclado, respondé No y nombrá cuál. En el motivo nombrá qué sectores de producto se vieron."
  },
  {
   "num": 132,
-  "texto": "¿Se encuentra el depósito sectorizado por estado? (Esperando partes - Outlet - Devoluciones - Scrap - Vendidos a retirar - Reservas - Zona de control y descarga)",
+  "texto": "¿Se encuentra el depósito sectorizado por estado? (Esperando partes - Outlet - Devoluciones - Scrap - Vendidos a retirar - Reservas - Zona de control y descarga - Partes en LATAM)",
   "modulo": "Depósito",
   "impacto": "Medio",
   "positivo": "SI",
@@ -1130,6 +1130,21 @@ export const PREGUNTAS = [
   "texto_incidencia": "No se mostraron todos los productos solicitados",
   "producto": "",
   "criterio": "Compará los productos del video con la lista de productos solicitados. Respondé Si solo si se mostraron todos; si falta alguno, respondé No y nombrá en el motivo cuál no se mostró."
+ },
+ {
+  "num": 201,
+  "texto": "¿El piso debajo del pallet se encuentra limpio? (sin polvo acumulado, basura ni objetos)",
+  "modulo": "Depósito",
+  "impacto": "Medio",
+  "positivo": "SI",
+  "tipo_respuesta": "sino",
+  "aplica_a": "ambos",
+  "tratamiento": "azar",
+  "toma": "T6",
+  "incumplimiento_2026": null,
+  "texto_incidencia": "El piso debajo del pallet no se encuentra limpio",
+  "producto": "",
+  "criterio": "El encargado tenía que levantar un pallet y filmar el piso de abajo. Respondé Si solo si se ve el piso que estaba debajo del pallet y está limpio. Si hay polvo acumulado, pelusa, basura u objetos, respondé No y decí qué se ve. Si no levantó ningún pallet o no se llega a ver el piso de abajo, respondé No con el motivo No se mostró debajo del pallet."
  }
 ];
 
