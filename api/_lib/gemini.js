@@ -34,7 +34,9 @@ Reglas:
 4) Si un mismo problema afecta a varias preguntas, marcalo en cada una que corresponda.
 ${mostrar?.length ? `5) Lo de la lista de arriba era obligatorio mostrarlo. Si algo de la lista no aparece en el video, en la pregunta que depende de eso respondé la opción de incidencia y decilo en el motivo ("No se mostró ..."). Esto vale solo para lo que está en la lista; para el resto sigue la regla 2.` : ''}
 6) Si una pregunta tiene "Criterio", seguilo al pie de la letra.
-7) motivo: una frase corta y concreta de lo que se ve. confianza: 0 a 100 (bajala si hay dudas). segundo: segundo del video donde se ve${duracion ? ', dentro de la duración del video' : ''} (o -1).${cantidad > 1 ? ' video: número del video donde se ve (1 a ' + cantidad + ').' : ''}
+7) El motivo tiene que ser evidencia concreta, también cuando todo está bien: nombrá qué viste y cuántos. Por ejemplo "Se ven 3 empleados, los 3 con credencial oficial", "Trapo de piso y escobillón sanos; no se mostraron microfibras", "Mostrador con caja registradora, posnet y folletos; sin objetos personales". No uses frases genéricas como "se encuentra en buen estado" o "todo correcto" sin decir qué se vio. Si no viste lo suficiente para afirmarlo, bajá la confianza.
+8) no_mostrado: true solo cuando la respuesta es una incidencia porque algo no aparece en el video (no se mostró o no se ve); en ese caso segundo = -1.
+9) motivo: una frase corta y concreta. confianza: 0 a 100 (bajala si hay dudas). segundo: segundo del video donde se ve${duracion ? ', dentro de la duración del video' : ''} (o -1).${cantidad > 1 ? ' video: número del video donde se ve (1 a ' + cantidad + ').' : ''}
 
 Preguntas:
 ${lista}`;
@@ -54,6 +56,7 @@ const SCHEMA = {
           motivo: { type: 'STRING' },
           segundo: { type: 'NUMBER' },
           video: { type: 'INTEGER' },
+          no_mostrado: { type: 'BOOLEAN' },
         },
         required: ['pregunta', 'respuesta', 'confianza', 'motivo'],
       },

@@ -336,6 +336,16 @@ test('reporte manual desde el panel, también para formularios anteriores a la s
 });
 
 
+test('cierre por tiempo: el fin es cuando se terminó el tiempo, no cuando corrió la tarea', async () => {
+  const hace = (m) => new Date(Date.now() - m * 60000).toISOString();
+  db.Formularios.push({ id: 'F-tarde', tienda_id: db.Tiendas[0].id, tipo: 'semanal', estado: 'abierto', token: 'tok-tarde', programado_para: hace(3000), enviado_at: hace(3000), abierto_at: hace(2990), iniciado_at: hace(2985), tomas: 'T1,T2,T4,T5', codigo: '1' });
+  await s.tick('https://x', new Date());
+  const f = db.Formularios.find((x) => x.id === 'F-tarde');
+  assert.equal(f.estado, 'completado');
+  assert.equal((Date.parse(f.completado_at) - Date.parse(f.iniciado_at)) / 60000, Number(CONFIG_DEFAULT.ventana_completar_min));
+  assert.equal(f.tomas_faltantes, 'T1,T2,T4,T5');
+});
+
 test('reenviar pendientes: manda solo las tomas que faltaron y una sola vez', async () => {
   const f = db.Formularios.find((x) => x.estado === 'completado' && x.tomas_faltantes);
   assert.ok(f, 'hay un formulario incompleto del test de flujo');

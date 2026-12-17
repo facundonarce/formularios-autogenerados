@@ -484,7 +484,7 @@ export const PREGUNTAS = [
   "incumplimiento_2026": 0.093,
   "texto_incidencia": "La caja se encuentra en presencia de objetos inadecuados, desordenada y/o sucia",
   "producto": "",
-  "criterio": ""
+  "criterio": "En el motivo nombrá lo que hay sobre la caja y el mostrador (por ejemplo: caja registradora, posnet, folletos) y si hay algún objeto personal o inadecuado."
  },
  {
   "num": 64,
@@ -589,7 +589,7 @@ export const PREGUNTAS = [
   "incumplimiento_2026": 0.067,
   "texto_incidencia": "Los empleados no cumplen con el uniforme completo",
   "producto": "",
-  "criterio": "Evaluá solo lo que se ve del uniforme de cada empleado. Si el pantalón o el calzado no se muestran, no los describas ni los des por cumplidos."
+  "criterio": "Evaluá solo lo que se ve del uniforme de cada empleado. Si el pantalón o el calzado no se muestran, no los describas ni los des por cumplidos. En el motivo decí cuántos empleados se ven."
  },
  {
   "num": 87,
@@ -604,7 +604,7 @@ export const PREGUNTAS = [
   "incumplimiento_2026": 0.011,
   "texto_incidencia": "Los empleados no utilizan credenciales",
   "producto": "",
-  "criterio": "Evaluá a cada empleado que aparece en el video. Si alguno no lleva credencial, respondé No."
+  "criterio": "Evaluá a cada empleado que aparece en el video. Si alguno no lleva credencial, respondé No. En el motivo decí cuántos empleados se ven y cuántos llevan credencial."
  },
  {
   "num": 97,
@@ -679,7 +679,7 @@ export const PREGUNTAS = [
   "incumplimiento_2026": 0.144,
   "texto_incidencia": "Los elementos de limpieza no se encuentran es buenas condiciones (trapo de piso, microfibras, escoba, etc)",
   "producto": "",
-  "criterio": ""
+  "criterio": "Nombrá en el motivo cada utensilio que se ve (trapo de piso, microfibras, escoba o escobillón) y su estado. Si alguno de la lista no se mostró, respondé No y decí cuál."
  },
  {
   "num": 104,

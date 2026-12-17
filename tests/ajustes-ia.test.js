@@ -59,3 +59,11 @@ test('el prompt incluye la lista obligatoria y los criterios', () => {
   assert.match(txt, /No se mostró/);
   assert.match(txt, /Criterio: Cada insumo/);
 });
+
+test('el prompt pide evidencia concreta y marca lo que no se mostró sin segundo', () => {
+  const t5 = TOMAS.find((t) => t.id === 'T5');
+  const txt = armarPrompt({ toma: t5, preguntas: PREGUNTAS.filter((p) => p.toma === 'T5'), productos: [], tienda: { nombre: 'X' }, mostrar: ['Credenciales'] });
+  assert.match(txt, /evidencia concreta, también cuando todo está bien/);
+  assert.match(txt, /no_mostrado: true/);
+  assert.match(txt, /cuántos empleados se ven y cuántos llevan credencial/);
+});

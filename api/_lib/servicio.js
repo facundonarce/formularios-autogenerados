@@ -444,7 +444,8 @@ async function evaluarGrupo(ctx, f, evs) {
       id: nuevoId('R'), formulario_id: f.id, tienda_id: tienda.id, fecha: evs[0].creado_at || iso(new Date()),
       pregunta: x.pregunta, respuesta: x.respuesta, confianza: x.confianza,
       motivo: evs.length > 1 && Number(x.video) > 0 ? `Video ${x.video}: ${x.motivo}` : x.motivo,
-      segundo: segundoValido(x, evs),
+      // Una incidencia por algo que no se mostró no tiene momento ni captura que la pruebe.
+      segundo: x.no_mostrado ? -1 : segundoValido(x, evs),
       revision: Number(x.confianza) < umbral ? 'pendiente' : 'ok',
     }));
     await capturarIncidencias(filas, preguntas, (fila) => videos[videoDelMotivo(fila.motivo) - 1] || videos[0], f, toma);
@@ -561,8 +562,11 @@ export async function finalizar(ctx, f, { motivo = 'completo' } = {}) {
   const cruce = Math.random() < Number(ctx.config.cruce_camaras) ? 'SI' : 'NO';
   const hechas = tomasHechas(ctx, f);
   const faltantes = tomasDe(f).filter((id) => !hechas.has(id));
-  await actualizarFilas('Formularios', [{ _row: f._row, estado: 'completado', completado_at: iso(new Date()), token: '', cruce_camaras: cruce, tomas_faltantes: faltantes.join(',') }]);
-  Object.assign(f, { estado: 'completado', tomas_faltantes: faltantes.join(',') });
+  // Si lo cierra la tarea programada por tiempo, el fin es cuando se terminó el tiempo (no cuando corrió la tarea).
+  const limite = motivo === 'tiempo' ? limiteDe(ctx, f) : null;
+  const fin = limite && limite < new Date() ? limite : new Date();
+  await actualizarFilas('Formularios', [{ _row: f._row, estado: 'completado', completado_at: iso(fin), token: '', cruce_camaras: cruce, tomas_faltantes: faltantes.join(',') }]);
+  Object.assign(f, { estado: 'completado', completado_at: iso(fin), tomas_faltantes: faltantes.join(',') });
   if (faltantes.length) {
     await slack.avisarAuditoria(`${tienda.nombre} terminó el formulario ${f.id} sin las tomas ${faltantes.join(', ')}${motivo === 'tiempo' ? ' (se terminó el tiempo)' : ''}. Se pueden reenviar desde el panel.`);
   }
