@@ -271,7 +271,9 @@ export function listaMostrar(t, f) {
     return [...prods, ...base];
   }
   if (t.id === 'T6') {
-    return [...base, ...sectoresDe(f).map((x) => `Cartel del sector "${x}", de cerca`), ...sectoresStockDe(f).map((x) => `Sector de ${x} dentro del stock`)];
+    return [...base,
+      ...sectoresDe(f).map((x) => `Sector "${x}": su cartel de cerca y lo que hay en el sector`),
+      ...sectoresStockDe(f).map((x) => `Sector de ${x} del stock: su cartel y los productos que hay`)];
   }
   return base;
 }

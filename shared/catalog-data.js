@@ -109,7 +109,7 @@ export const PREGUNTAS = [
   "incumplimiento_2026": 0.216,
   "texto_incidencia": "El estado de limpieza del exterior de la tienda es mala",
   "producto": "",
-  "criterio": ""
+  "criterio": "Evaluá solo suciedad muy marcada y evidente del frente y la vereda propia (basura acumulada, manchas grandes, telarañas, grafitis). Si no hay nada grave a la vista, respondé Buena. Regular o Mala solo con algo claro que se pueda señalar en el video."
  },
  {
   "num": 15,
@@ -139,7 +139,7 @@ export const PREGUNTAS = [
   "incumplimiento_2026": 0.211,
   "texto_incidencia": "El estado de limpieza de la vidriera es mala",
   "producto": "",
-  "criterio": ""
+  "criterio": "Mirá el vidrio y el piso de la vidriera. Regular o Mala solo si se ven manchas, marcas de dedos o polvo claros. Los reflejos del vidrio no son suciedad. En el motivo decí qué se ve y dónde."
  },
  {
   "num": 18,
@@ -164,7 +164,7 @@ export const PREGUNTAS = [
   "positivo": "NO",
   "tipo_respuesta": "sino",
   "aplica_a": "ambos",
-  "tratamiento": "azar",
+  "tratamiento": "excluida",
   "toma": "T1",
   "incumplimiento_2026": 0.0,
   "texto_incidencia": "No hay productos de competencia directa exhibidos (cochecitos, cunas, productos de baño, diver ón, mochilas, de otras marcas)",
@@ -214,7 +214,7 @@ export const PREGUNTAS = [
   "incumplimiento_2026": 0.078,
   "texto_incidencia": "A uno o más productos de la vidriera les falta el precio correspondiente",
   "producto": "",
-  "criterio": ""
+  "criterio": "Un cochecito exhibido con su butaca (huevito) y su moisés es un solo producto: alcanza con un precio para el conjunto. Si algún producto de la vidriera no tiene precio, respondé No y nombrá cuál."
  },
  {
   "num": 25,
@@ -334,7 +334,7 @@ export const PREGUNTAS = [
   "incumplimiento_2026": 0.442,
   "texto_incidencia": "El estado de limpieza de los productos en exhibición es mala",
   "producto": "",
-  "criterio": ""
+  "criterio": "Sé estricto solo con lo muy marcado: respondé Regular o Mala únicamente si se ve suciedad evidente, como telas de araña, manchas grandes o polvo acumulado bien visible. Detalles chicos o dudosos no cuentan: en ese caso respondé Buena."
  },
  {
   "num": 48,
@@ -349,7 +349,7 @@ export const PREGUNTAS = [
   "incumplimiento_2026": 0.323,
   "texto_incidencia": "La condición del planchado de los productos en exhibición es mala",
   "producto": "",
-  "criterio": ""
+  "criterio": "Mirá las telas de cada producto (capotas, fundas, colchones, textiles). Buena solo si se ven lisas, sin arrugas. Si se ven algunas arrugas, Regular; si están claramente arrugadas, Mala. En el motivo nombrá qué producto y qué parte está arrugada."
  },
  {
   "num": 49,
@@ -379,7 +379,7 @@ export const PREGUNTAS = [
   "incumplimiento_2026": 0.123,
   "texto_incidencia": "A uno o más productos del salón les falta el precio correspondiente",
   "producto": "",
-  "criterio": ""
+  "criterio": "Un cochecito que viene con su butaca (huevito) y su moisés es un solo producto con un solo precio: no pidas un precio para cada parte. Si algún producto no tiene precio, respondé No y nombrá cuál. En esta pregunta, ante la duda (por ejemplo, si no sabés si una parte es de un conjunto), respondé igual No, con confianza menor a 70, y explicá la duda en el motivo para que lo revise un analista."
  },
  {
   "num": 51,
@@ -389,7 +389,7 @@ export const PREGUNTAS = [
   "positivo": "SI",
   "tipo_respuesta": "sino",
   "aplica_a": "ambos",
-  "tratamiento": "azar",
+  "tratamiento": "excluida",
   "toma": "T3",
   "incumplimiento_2026": 0.0,
   "texto_incidencia": "No se utiliza el cartel de precios estandarizado de Carestino",
@@ -409,7 +409,7 @@ export const PREGUNTAS = [
   "incumplimiento_2026": 0.058,
   "texto_incidencia": "Los precios en salón no están colocados sobre los acrílicos correspondientes",
   "producto": "",
-  "criterio": ""
+  "criterio": "Todos los precios tienen que estar sobre un acrílico. Si algún precio se ve sin acrílico, respondé No y nombrá de qué producto."
  },
  {
   "num": 56,
@@ -589,7 +589,7 @@ export const PREGUNTAS = [
   "incumplimiento_2026": 0.067,
   "texto_incidencia": "Los empleados no cumplen con el uniforme completo",
   "producto": "",
-  "criterio": "Evaluá solo lo que se ve del uniforme de cada empleado. Si el pantalón o el calzado no se muestran, no los describas ni los des por cumplidos. En el motivo decí cuántos empleados se ven."
+  "criterio": "Evaluá el uniforme con las tomas de cuerpo entero de cada empleado (remera, pantalón y calzado). Si a algún empleado no se lo mostró de cuerpo entero, respondé No con el motivo No se mostró de cuerpo entero y decí a cuántos. En el motivo decí cuántos empleados se ven y cómo está vestido cada uno."
  },
  {
   "num": 87,
@@ -859,7 +859,7 @@ export const PREGUNTAS = [
   "incumplimiento_2026": 0.373,
   "texto_incidencia": "El estado de limpieza del depósito es mala",
   "producto": "",
-  "criterio": ""
+  "criterio": "Mirá el piso, las estanterías y los rincones del depósito. Regular si hay suciedad en algún sector puntual (polvo marcado, papeles o restos en el piso); Mala si la suciedad se ve en varios sectores o hay basura acumulada o telarañas. Si no se ve nada de eso, Buena. En el motivo decí qué se vio y dónde."
  },
  {
   "num": 123,
@@ -884,7 +884,7 @@ export const PREGUNTAS = [
   "positivo": "SI",
   "tipo_respuesta": "sino",
   "aplica_a": "ambos",
-  "tratamiento": "azar",
+  "tratamiento": "excluida",
   "toma": "T6",
   "incumplimiento_2026": 0.095,
   "texto_incidencia": "No se encuentran todas las cajas con la etiqueta visible",
@@ -914,7 +914,7 @@ export const PREGUNTAS = [
   "positivo": "SI",
   "tipo_respuesta": "sino",
   "aplica_a": "ambos",
-  "tratamiento": "azar",
+  "tratamiento": "excluida",
   "toma": "T6",
   "incumplimiento_2026": 0.084,
   "texto_incidencia": "No todos los productos/cajas se encuentran al alcance de los vendedores y  corren riesgo de caerse o golpearse al agarrarlos",
@@ -934,7 +934,7 @@ export const PREGUNTAS = [
   "incumplimiento_2026": 0.144,
   "texto_incidencia": "Las cajas se encuentran sucias o con polvo",
   "producto": "",
-  "criterio": ""
+  "criterio": "Respondé No solo si se ve polvo acumulado claramente sobre las cajas (una capa visible o marcas en el polvo). Si no se ve polvo con claridad, respondé Si."
  },
  {
   "num": 128,
@@ -979,7 +979,7 @@ export const PREGUNTAS = [
   "incumplimiento_2026": 0.062,
   "texto_incidencia": "No se encuentra el depósito sectorizado por producto",
   "producto": "",
-  "criterio": "En esta auditoría se pidieron solo estos sectores de producto del stock: {sectores_stock}. Evaluá únicamente esos. Respondé Si solo si cada uno se ve como un sector propio, con los productos de esa categoría agrupados y sin productos de otras categorías mezclados. Si alguno no se mostró o está mezclado, respondé No y nombrá cuál. En el motivo nombrá qué sectores de producto se vieron."
+  "criterio": "En esta auditoría se pidieron solo estos sectores de producto del stock: {sectores_stock}. Evaluá únicamente esos. Respondé Si solo si de cada uno se ve el cartel y los productos de esa categoría agrupados ahí, sin productos de otras categorías mezclados. Si de alguno falta el cartel, no se mostró o está mezclado, respondé No y nombrá cuál. En el motivo nombrá qué carteles se vieron."
  },
  {
   "num": 132,
@@ -994,7 +994,7 @@ export const PREGUNTAS = [
   "incumplimiento_2026": 0.095,
   "texto_incidencia": "El depósito no se encuentra sectorizado por estado: faltan carteles de sectores",
   "producto": "",
-  "criterio": "En esta auditoría se pidieron solo estos sectores: {sectores}. Evaluá únicamente esos: no pidas ni nombres los demás. Respondé Si solo si se ve el cartel de CADA UNO de los sectores pedidos. Si falta el cartel de alguno o no se mostró, respondé No y nombrá en el motivo cuáles faltaron. En el motivo nombrá también los carteles que sí se vieron."
+  "criterio": "En esta auditoría se pidieron solo estos sectores: {sectores}. Evaluá únicamente esos: no pidas ni nombres los demás. Respondé Si solo si de CADA UNO de los sectores pedidos se ve el cartel y lo que hay en el sector (si está vacío, que se vea vacío). Si falta el cartel de alguno o no se mostró lo que hay en él, respondé No y nombrá en el motivo cuáles faltaron. En el motivo nombrá también los carteles que sí se vieron."
  },
  {
   "num": 133,
@@ -1079,7 +1079,7 @@ export const PREGUNTAS = [
   "positivo": "SI",
   "tipo_respuesta": "sino",
   "aplica_a": "ambos",
-  "tratamiento": "azar",
+  "tratamiento": "excluida",
   "toma": "T5",
   "incumplimiento_2026": 0.0,
   "texto_incidencia": "Las credenciales utilizadas no son las oficiales de Carestino",
@@ -1129,7 +1129,7 @@ export const PREGUNTAS = [
   "incumplimiento_2026": null,
   "texto_incidencia": "No se mostraron todos los productos solicitados",
   "producto": "",
-  "criterio": "Compará los productos del video con la lista de productos solicitados. Respondé Si solo si se mostraron todos; si falta alguno, respondé No y nombrá en el motivo cuál no se mostró."
+  "criterio": "Es muy importante. Compará los productos del video con la lista de productos solicitados. Respondé Si solo si se mostraron todos. Si falta alguno, aunque sea uno, respondé No y nombrá en el motivo cuál no se mostró. Mostrar otro producto parecido en lugar del pedido cuenta como no mostrado."
  },
  {
   "num": 201,
@@ -1140,7 +1140,7 @@ export const PREGUNTAS = [
   "tipo_respuesta": "sino",
   "aplica_a": "ambos",
   "tratamiento": "azar",
-  "toma": "T6",
+  "toma": "T9",
   "incumplimiento_2026": null,
   "texto_incidencia": "El piso debajo del pallet no se encuentra limpio",
   "producto": "",

@@ -141,7 +141,8 @@ export function elegirProductos({ productos, ubicaciones, n = 3, excluir = [], r
     if (usados.has(p)) continue;
     usados.add(p);
     const fem = p.startsWith('la ');
-    out.push(`${p[0].toUpperCase()}${p.slice(1)} exhibid${fem ? 'a' : 'o'} ${ubicaciones[Math.floor(rng() * ubicaciones.length)]}`);
+    const ubic = ubicaciones[Math.floor(rng() * ubicaciones.length)];
+    out.push(`${p[0].toUpperCase()}${p.slice(1)} exhibid${fem ? 'a' : 'o'} ${fem ? ubic.replace('alejado', 'alejada') : ubic}`);
   }
   return out;
 }

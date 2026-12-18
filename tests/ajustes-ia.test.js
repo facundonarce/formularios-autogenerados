@@ -27,7 +27,7 @@ test('la pregunta 18 (cartelería en vidriera) queda fuera de la auditoría y no
 });
 
 test('la toma Equipo pide todas las credenciales', () => {
-  assert.match(TOMAS.find((t) => t.id === 'T5').instruccion, /todos los empleados/);
+  assert.match(TOMAS.find((t) => t.id === 'T5').instruccion, /credenciales de todos/);
 });
 
 test('rotación: lo que salió en el último envío casi no se repite', async () => {
@@ -71,6 +71,7 @@ test('el prompt pide evidencia concreta y marca lo que no se mostró sin segundo
 test('T6 ya no lista todos los sectores fijos en la instrucción', () => {
   const t6 = TOMAS.find((t) => t.id === 'T6');
   assert.ok(!/Reintegros|Esperando partes/.test(t6.instruccion + t6.mostrar));
-  assert.match(t6.instruccion, /cartel de cada sector por estado que te pedimos/);
-  assert.match(t6.instruccion, /levantá el pallet/);
+  assert.match(t6.instruccion, /su cartel y lo que hay en ese sector/);
+  assert.ok(!/pallet/.test(t6.instruccion), 'el pallet va en su propia toma');
+  assert.match(TOMAS.find((t) => t.id === 'T9').instruccion, /levantá el pallet/);
 });

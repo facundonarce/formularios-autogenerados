@@ -24,7 +24,7 @@ test('puntaje por módulo = 1 - descuentos / pesos evaluados, total = promedio',
   const resp = [
     { pregunta: 121, respuesta: 'Regular' }, // Limpieza Medio 0,3 -> descuenta
     { pregunta: 104, respuesta: 'Buena' },   // Limpieza Alto 0,6
-    { pregunta: 124, respuesta: 'No' },      // Depósito Bajo 0,1 -> descuenta
+    { pregunta: 125, respuesta: 'No' },      // Depósito Bajo 0,1 -> descuenta
     { pregunta: 127, respuesta: 'Si' },      // Depósito Medio 0,3
   ];
   const r = calcularPuntaje(resp, porNum, 'oficial');
@@ -35,7 +35,7 @@ test('puntaje por módulo = 1 - descuentos / pesos evaluados, total = promedio',
 
 test('pendientes de revisión no cuentan; la revisada usa respuesta_final', () => {
   const r = calcularPuntaje([
-    { pregunta: 124, respuesta: 'No', revision: 'pendiente' },
+    { pregunta: 125, respuesta: 'No', revision: 'pendiente' },
     { pregunta: 127, respuesta: 'No', revision: 'revisada', respuesta_final: 'Si' },
   ], porNum, 'oficial');
   assert.equal(r.modulos['Depósito'].pct, 1);

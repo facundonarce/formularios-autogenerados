@@ -305,7 +305,7 @@ test('la tarea programada evalúa las tomas que quedaron sin evaluar', async () 
   db.Evidencias.push({ id: 'E-colg1', formulario_id: f.id, toma, archivo_id: 'c1', url: 'u', creado_at: hace10 });
   db.Evidencias.push({ id: 'E-colg2', formulario_id: f.id, toma, archivo_id: 'c2', url: 'u', creado_at: hace10 });
   // Una recién subida no se toca: la está evaluando el envío de la tablet.
-  db.Evidencias.push({ id: 'E-nueva', formulario_id: f.id, toma: 'T9', archivo_id: 'c3', url: 'u', creado_at: new Date().toISOString() });
+  db.Evidencias.push({ id: 'E-nueva', formulario_id: f.id, toma: 'TX', archivo_id: 'c3', url: 'u', creado_at: new Date().toISOString() });
   const r = await s.tick('https://x', new Date());
   assert.ok(r.acciones.some((a) => a.startsWith('Evaluación IA') && a.includes(toma) && a.includes('OK')));
   assert.equal(llamadasGemini.at(-1).videos, 2);
@@ -318,7 +318,7 @@ test('la tarea programada reintenta sola las tomas con error', async () => {
   const f = semanal(0);
   const toma = String(f.tomas).split(',')[2];
   db.Evidencias.push({ id: 'E-auto', formulario_id: f.id, toma, archivo_id: 'drive777', url: 'https://drive/z', error: '[2] Gemini: high demand' });
-  db.Evidencias.push({ id: 'E-agotada', formulario_id: f.id, toma: 'T9', archivo_id: 'drive778', url: 'u', error: '[6] Gemini: high demand' });
+  db.Evidencias.push({ id: 'E-agotada', formulario_id: f.id, toma: 'TX', archivo_id: 'drive778', url: 'u', error: '[6] Gemini: high demand' });
   const r = await s.tick('https://x', new Date());
   assert.ok(r.acciones.some((a) => a.includes('Reintento IA') && a.includes('OK')));
   assert.equal(db.Evidencias.find((e) => e.id === 'E-auto').error, '');
@@ -412,12 +412,12 @@ test('depósito: se piden 3 o 4 sectores y rotan para que en dos auditorías se 
 test('T6 muestra solo los carteles de los sectores pedidos y el criterio de la 132 los nombra', () => {
   const t6 = { id: 'T6', mostrar: 'Escaleras; Sector de insumos' };
   const l = s.listaMostrar(t6, { sectores: JSON.stringify(['Outlet', 'Scrap', 'Reservas']) });
-  assert.deepEqual(l.slice(0, 5), ['Escaleras', 'Sector de insumos', 'Cartel del sector "Outlet", de cerca', 'Cartel del sector "Scrap", de cerca', 'Cartel del sector "Reservas", de cerca']);
+  assert.deepEqual(l.slice(0, 5), ['Escaleras', 'Sector de insumos', 'Sector "Outlet": su cartel de cerca y lo que hay en el sector', 'Sector "Scrap": su cartel de cerca y lo que hay en el sector', 'Sector "Reservas": su cartel de cerca y lo que hay en el sector']);
   const l2 = s.listaMostrar(t6, { sectores: JSON.stringify(['Outlet']), sectores_stock: JSON.stringify(['Cunas', 'Porteo', 'Lactancia']) });
-  assert.deepEqual(l2.slice(3), ['Sector de Cunas dentro del stock', 'Sector de Porteo dentro del stock', 'Sector de Lactancia dentro del stock']);
+  assert.deepEqual(l2.slice(3), ['Sector de Cunas del stock: su cartel y los productos que hay', 'Sector de Porteo del stock: su cartel y los productos que hay', 'Sector de Lactancia del stock: su cartel y los productos que hay']);
   assert.ok(PREGUNTAS.find((p) => p.num === 131).criterio.includes('{sectores_stock}'));
   const p201 = PREGUNTAS.find((p) => p.num === 201);
-  assert.equal(p201.toma, 'T6');
+  assert.equal(p201.toma, 'T9');
   assert.match(p201.criterio, /No se mostró debajo del pallet/);
   // Formularios de antes de la rotación: se piden todos.
   assert.equal(s.listaMostrar(t6, {}).length, 2 + 7 + 10);
@@ -450,4 +450,13 @@ test('Partes solo para tiendas fuera de Argentina', async () => {
   assert.equal(sectoresDeTienda({ pais: 'Argentina' }).includes('Partes'), false);
   assert.equal(sectoresDeTienda({ pais: 'Paraguay' }).includes('Partes'), true);
   assert.equal(sectoresDeTienda({ pais: 'Paraguay' }).length, 8);
+});
+
+test('ajustes del 18/12: preguntas fuera, Equipo de cuerpo entero y concordancia de los productos', async () => {
+  for (const n of [20, 51, 124, 126, 157]) assert.equal(PREGUNTAS.find((p) => p.num === n).tratamiento, 'excluida', `${n} fuera`);
+  assert.match(TOMAS.find((t) => t.id === 'T5').mostrar, /cuerpo entero/);
+  assert.match(PREGUNTAS.find((p) => p.num === 50).criterio, /un solo precio/);
+  const { elegirProductos } = await import('../shared/logic.js');
+  const r = elegirProductos({ productos: ['la mochila'], ubicaciones: ['más alejado de la vidriera'], n: 1 });
+  assert.equal(r[0], 'La mochila exhibida más alejada de la vidriera');
 });
