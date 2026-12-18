@@ -13,6 +13,7 @@ import Revision from './pages/Revision.jsx';
 import Programacion from './pages/Programacion.jsx';
 import Tiendas from './pages/Tiendas.jsx';
 import Preguntas from './pages/Preguntas.jsx';
+import Stock from './pages/Stock.jsx';
 import Tablet from './pages/Tablet.jsx';
 import Espera from './pages/Espera.jsx';
 
@@ -42,6 +43,7 @@ function Panel() {
         <Route element={<Shell />}>
           <Route index element={<Resumen />} />
           <Route path="formularios" element={<Formularios />} />
+          <Route path="stock" element={<Stock />} />
           <Route path="reenvios" element={<Reenvios />} />
           <Route path="revision" element={<Revision />} />
           <Route path="programacion" element={<Programacion />} />

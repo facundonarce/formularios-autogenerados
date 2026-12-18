@@ -13,9 +13,10 @@ export default manejar(async (req, res) => {
     const ctx = await cargar(['Config', 'Tiendas', 'Formularios']);
     const f = validarSubida(ctx, b.token);
     if (!String(f.tomas).split(',').includes(b.toma)) throw error(400, 'Toma inválida');
-    if (!(b.size > 0) || b.size > 80 * 1024 * 1024) throw error(400, 'Tamaño de video inválido');
+    if (!(b.size > 0) || b.size > 80 * 1024 * 1024) throw error(400, 'Tamaño de archivo inválido');
     const mime = String(b.mime || 'video/webm').split(';')[0];
-    const ext = mime.includes('mp4') ? 'mp4' : 'webm';
+    // Videos de las tomas y, en el control de stock, también fotos.
+    const ext = { 'video/mp4': 'mp4', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[mime] || 'webm';
     const fecha = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
     const clip = Number(b.clip) > 0 ? `_v${Number(b.clip)}` : '';
     const sesion = await iniciarSubida({ nombre: `${fecha}_${f.tienda_id}_${f.id}_${b.toma}${clip}.${ext}`, mime, size: b.size });

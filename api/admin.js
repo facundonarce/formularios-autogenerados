@@ -8,10 +8,13 @@
 //   POST /api/admin { accion: 'reporte_slack', formulario }                           (admin, responsable) — manda (o reenvía) el PDF
 //   POST /api/admin { accion: 'cruce', formulario, coincide }                         (admin)
 //   POST /api/admin { accion: 'programar_ahora', tienda, tipo }                       (admin) — prueba manual
+//   POST /api/admin { accion: 'stock_resumen' }                                       (admin, responsable) — productos marcados por tienda
+//   POST /api/admin { accion: 'control_stock', tienda }                               (admin, responsable) — arma el control y devuelve el link
 import { json, bodyDe, manejar, error, appUrl } from './_lib/http.js';
 import { usuarioDesde, exigirRol } from './_lib/auth.js';
 import { cargar, dataset, reenviar, marcarNoRealizado, revisar, registrarCruce, nuevoFormulario, despachar, reevaluar, enviarReporteManual, reenviarPendientes } from './_lib/servicio.js';
 import { agregarFilas, leerTablas } from './_lib/sheets.js';
+import { crearControlStock, resumenBase } from './_lib/stock.js';
 
 export default manejar(async (req, res) => {
   const ctx = await cargar();
@@ -53,6 +56,12 @@ export default manejar(async (req, res) => {
       const enviado = await despachar(ctx, ctx.formularios.find((x) => x.id === f.id), appUrl(req));
       return json(res, 200, { ok: true, id: f.id, link: `${appUrl(req)}/f/${enviado.token}` });
     }
+    case 'stock_resumen':
+      exigirRol(usuario, 'admin', 'responsable');
+      return json(res, 200, await resumenBase());
+    case 'control_stock':
+      exigirRol(usuario, 'admin', 'responsable');
+      return json(res, 200, await crearControlStock(ctx, b.tienda, usuario, appUrl(req)));
     default:
       throw error(400, 'Acción desconocida');
   }

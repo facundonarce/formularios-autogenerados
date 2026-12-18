@@ -62,23 +62,27 @@ function dibujar(doc, d) {
   fila('Inicio · fin', `${d.inicio} · ${d.fin}${d.cerradoPorTiempo ? ' (cerrado por tiempo)' : ''}`, yId + 74);
   doc.y = yId + altoId + 14;
 
-  // Puntaje total y por módulo
+  // Puntaje total y por módulo (o, en el control de stock, las tarjetas de resumen que vienen armadas)
   lugar(110);
   const yP = doc.y;
-  doc.fillColor(C.tx).font('Helvetica-Bold').fontSize(13).text('Puntaje por módulo', X, yP);
-  doc.fillColor(colorPct(d.total)).font('Helvetica-Bold').fontSize(13)
-    .text(`Total ${fmtPct(d.total)}`, X, yP, { width: W, align: 'right' });
+  const tarjetas = d.tarjetas || d.modulos.map((m) => ({
+    nombre: m.nombre, valor: fmtPct(m.pct), color: colorPct(m.pct), detalle: m.evaluadas ? `${m.incidencias} inc. / ${m.evaluadas}` : 'sin evaluar',
+  }));
+  doc.fillColor(C.tx).font('Helvetica-Bold').fontSize(13).text(d.tituloTarjetas || 'Puntaje por módulo', X, yP);
+  if (!d.tarjetas) {
+    doc.fillColor(colorPct(d.total)).font('Helvetica-Bold').fontSize(13)
+      .text(`Total ${fmtPct(d.total)}`, X, yP, { width: W, align: 'right' });
+  }
   const yC = yP + 24;
-  const n = d.modulos.length;
+  const n = tarjetas.length;
   const gap = 6;
   const cw = (W - gap * (n - 1)) / n;
-  d.modulos.forEach((m, i) => {
+  tarjetas.forEach((m, i) => {
     const cx = X + i * (cw + gap);
     doc.roundedRect(cx, yC, cw, 62, 8).lineWidth(1).strokeColor(C.borde).stroke();
     doc.fillColor(C.muted).font('Helvetica-Bold').fontSize(7).text(m.nombre.toUpperCase(), cx + 8, yC + 9, { width: cw - 16 });
-    doc.fillColor(colorPct(m.pct)).font('Helvetica-Bold').fontSize(15).text(fmtPct(m.pct), cx + 8, yC + 22, { width: cw - 16 });
-    doc.fillColor(C.muted).font('Helvetica').fontSize(7.5)
-      .text(m.evaluadas ? `${m.incidencias} inc. / ${m.evaluadas}` : 'sin evaluar', cx + 8, yC + 44, { width: cw - 16 });
+    doc.fillColor(m.color || C.tx).font('Helvetica-Bold').fontSize(15).text(m.valor, cx + 8, yC + 22, { width: cw - 16 });
+    doc.fillColor(C.muted).font('Helvetica').fontSize(7.5).text(m.detalle || '', cx + 8, yC + 44, { width: cw - 16 });
   });
   doc.y = yC + 62 + 8;
   if (d.pendientes) {
@@ -98,6 +102,11 @@ function dibujar(doc, d) {
   ];
   cols[5].w = W - cols.slice(0, 5).reduce((s, c) => s + c.w, 0);
 
+  if (d.columnas) {
+    cols[1].t = d.columnas.pregunta;
+    cols[2].t = d.columnas.ia;
+    cols[4].t = d.columnas.final;
+  }
   for (const t of d.tomas) {
     // Título + botones de video + encabezado de la tabla + al menos una fila: si no entra, la toma pasa a la hoja siguiente.
     lugar(t.videos?.length ? 150 : 110);
@@ -126,7 +135,7 @@ function dibujar(doc, d) {
     doc.page.margins.bottom = 0;
     const yPie = doc.page.height - 30;
     doc.fillColor(C.muted).font('Helvetica').fontSize(7.5)
-      .text(`Carestino · Auditoría autogestionada · generado ${d.generado}`, X, yPie, { width: W, lineBreak: false });
+      .text(`Carestino · ${d.pie || 'Auditoría autogestionada'} · generado ${d.generado}`, X, yPie, { width: W, lineBreak: false });
     doc.text(`Página ${i + 1} de ${rango.count}`, X, yPie, { width: W, align: 'right', lineBreak: false });
     doc.page.margins.bottom = margen;
   }
@@ -138,7 +147,7 @@ function botonesVideo(doc, videos, X, W, compartirIntentado) {
   const gap = 8;
   doc.font('Helvetica-Bold').fontSize(9);
   const botones = videos.map((v) => {
-    const texto = `Ver ${v.texto.replace(/^Video (\d+) \((\d+)s\)$/, 'video $1 · $2s').replace(/^Video (\d+)$/, 'video $1')}`;
+    const texto = `Ver ${v.texto.replace(/^Video (\d+) \((\d+)s\)$/, 'video $1 · $2s').replace(/^Video (\d+)$/, 'video $1').replace(/^Foto (\d+)$/, 'foto $1')}`;
     return { ...v, texto, ancho: doc.widthOfString(texto) + 40 };
   });
   let x = X;
@@ -161,8 +170,8 @@ function botonesVideo(doc, videos, X, W, compartirIntentado) {
   }
   y += alto + 4;
   const aviso = videos.some((v) => v.publico === false) && compartirIntentado
-    ? 'Tocá un botón para abrir el video en Google Drive. Algunos videos no se pudieron hacer públicos: se ven solo con acceso a la unidad de Drive.'
-    : 'Tocá un botón para abrir el video en Google Drive.';
+    ? 'Tocá un botón para abrirlo en Google Drive. Algunos archivos no se pudieron hacer públicos: se ven solo con acceso a la unidad de Drive.'
+    : 'Tocá un botón para abrirlo en Google Drive.';
   doc.fillColor(C.muted).font('Helvetica').fontSize(7.5).text(aviso, X, y, { width: W });
   doc.y += 8;
 }

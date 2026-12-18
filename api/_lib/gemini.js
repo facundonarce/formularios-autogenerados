@@ -93,27 +93,27 @@ async function subirArchivo(bytes, mime, key) {
   return { file_data: { mime_type: mime, file_uri: file.uri } };
 }
 
-// videos: [{ bytes, mime }] con todos los clips de la toma, en orden. (Acepta también { bytes, mime } sueltos.)
-export async function evaluarToma({ videos, bytes, mime, toma, preguntas, productos, tienda, duraciones = [], mostrar = [] }) {
-  const key = process.env.GEMINI_API_KEY;
-  if (!key) throw new Error('Falta GEMINI_API_KEY');
-  const lista = videos?.length ? videos : [{ bytes, mime }];
-  // Si todos juntos entran en el límite van en la misma request; si no, cada video se sube aparte a Gemini.
+// Arma las partes de la request: si todos los archivos entran en el límite van en la misma request;
+// si no, cada uno se sube aparte a Gemini. `rotulo` antepone "Video 1:", "Foto 2:", etc. cuando hay varios.
+async function partesDe(lista, key, rotulo = 'Video') {
   const total = lista.reduce((s, v) => s + v.bytes.byteLength, 0);
   const partes = [];
   for (const [i, v] of lista.entries()) {
     const tipo = (v.mime || 'video/webm').split(';')[0];
-    if (lista.length > 1) partes.push({ text: `Video ${i + 1}:` });
+    if (lista.length > 1) partes.push({ text: `${rotulo} ${i + 1}:` });
     partes.push(total <= INLINE_MAX
       ? { inline_data: { mime_type: tipo, data: Buffer.from(v.bytes).toString('base64') } }
       : await subirArchivo(v.bytes, tipo, key));
   }
+  return partes;
+}
 
+// Llama a Gemini con reintentos: hasta 3 intentos por modelo con espera creciente si está saturado.
+async function generar(partes, prompt, schema, key) {
   const body = JSON.stringify({
-    contents: [{ role: 'user', parts: [...partes, { text: armarPrompt({ toma, preguntas, productos, tienda, cantidad: lista.length, duraciones, mostrar }) }] }],
-    generationConfig: { temperature: 0.1, responseMimeType: 'application/json', responseSchema: SCHEMA },
+    contents: [{ role: 'user', parts: [...partes, { text: prompt }] }],
+    generationConfig: { temperature: 0.1, responseMimeType: 'application/json', responseSchema: schema },
   });
-  // Reintentos: hasta 3 intentos por modelo con espera creciente si Gemini está saturado.
   let data;
   let ultimoError = '';
   fuera: for (const modelo of MODELOS()) {
@@ -128,7 +128,16 @@ export async function evaluarToma({ videos, bytes, mime, toma, preguntas, produc
   }
   if (!data) throw new Error(`Gemini: ${ultimoError}`);
   const texto = data?.candidates?.[0]?.content?.parts?.map((p) => p.text).join('') || '{}';
-  const out = JSON.parse(texto);
+  return JSON.parse(texto);
+}
+
+// videos: [{ bytes, mime }] con todos los clips de la toma, en orden. (Acepta también { bytes, mime } sueltos.)
+export async function evaluarToma({ videos, bytes, mime, toma, preguntas, productos, tienda, duraciones = [], mostrar = [] }) {
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) throw new Error('Falta GEMINI_API_KEY');
+  const lista = videos?.length ? videos : [{ bytes, mime }];
+  const partes = await partesDe(lista, key);
+  const out = await generar(partes, armarPrompt({ toma, preguntas, productos, tienda, cantidad: lista.length, duraciones, mostrar }), SCHEMA, key);
   const validas = new Set(preguntas.map((p) => p.num));
   out.respuestas = (out.respuestas || []).filter((x) => validas.has(Number(x.pregunta)));
   for (const p of preguntas) {
@@ -136,5 +145,59 @@ export async function evaluarToma({ videos, bytes, mime, toma, preguntas, produc
       out.respuestas.push({ pregunta: p.num, respuesta: 'No se puede relevar', confianza: 0, motivo: 'Sin respuesta del modelo', segundo: -1 });
     }
   }
+  return out;
+}
+
+/* ---------------- Control de stock ---------------- */
+
+export function armarPromptStock({ conteo, tienda, reglas, cantidad = 1, duraciones = [] }) {
+  const medio = conteo.modo === 'foto' ? (cantidad > 1 ? `${cantidad} fotos` : 'una foto') : (cantidad > 1 ? `${cantidad} videos` : 'un video');
+  const durs = duraciones.filter((d) => Number(d) > 0);
+  return `Sos auditor de stock de Carestino (productos para bebés). Recibís ${medio} sacad${conteo.modo === 'foto' ? 'as' : 'os'} en el depósito de "${tienda.nombre}" para contar un producto.
+${conteo.modo === 'video' && durs.length ? `Duración: ${durs.map((d, i) => (durs.length > 1 ? `video ${i + 1}: ${d} s` : `${d} s`)).join(', ')}.` : ''}
+Producto a contar: ${[conteo.producto, conteo.color].filter(Boolean).join(' ')}${conteo.sku ? ` (código ${conteo.sku})` : ''}${conteo.categoria ? `. Sector: ${conteo.categoria}` : ''}.
+
+Qué tenés que hacer:
+1) Contá las cajas de ESTE producto y color que se ven. Cada caja cuenta como una unidad. No cuentes dos veces la misma caja aunque aparezca en varias ${conteo.modo === 'foto' ? 'fotos' : 'partes del video'}: seguí el recorrido y las posiciones. No cuentes cajas de otros productos o colores.
+2) Mirá las etiquetas: "etiqueta_coincide" es true solo si en las etiquetas que se leen el código o la descripción corresponden a este producto y color. Si alguna caja tiene la etiqueta de otro producto o color, es false y decí cuál en el motivo.
+3) Revisá cada regla y respondé "Si", "No" o "No se puede relevar", con un motivo corto y concreto:
+${reglas.map((r) => `   - ${r.id}: ${r.texto}`).join('\n')}
+4) En "motivo" resumí la evidencia: cuántas cajas viste, en cuántas pilas y dónde, y qué etiquetas se leyeron.
+5) "confianza" (0 a 100): qué tan seguro estás del conteo. Si hay cajas tapadas, etiquetas que no se leen o pilas que no se movieron, bajala.
+6) ${conteo.modo === 'foto' ? '"segundo": -1. "foto": el número de foto que mejor muestra el producto.' : '"segundo": el segundo del video que mejor muestra el producto; "video": el número de video.'}
+No inventes: contá solo lo que se ve.`;
+}
+
+const SCHEMA_STOCK = {
+  type: 'OBJECT',
+  properties: {
+    contado: { type: 'INTEGER' },
+    etiqueta_coincide: { type: 'BOOLEAN' },
+    reglas: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: { id: { type: 'STRING' }, cumple: { type: 'STRING' }, motivo: { type: 'STRING' } },
+        required: ['id', 'cumple', 'motivo'],
+      },
+    },
+    motivo: { type: 'STRING' },
+    confianza: { type: 'INTEGER' },
+    segundo: { type: 'NUMBER' },
+    video: { type: 'INTEGER' },
+    foto: { type: 'INTEGER' },
+  },
+  required: ['contado', 'etiqueta_coincide', 'reglas', 'motivo', 'confianza'],
+};
+
+// archivos: [{ bytes, mime }] (fotos o videos del producto). Devuelve el conteo con todas las reglas respondidas.
+export async function contarStock({ archivos, conteo, tienda, reglas, duraciones = [] }) {
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) throw new Error('Falta GEMINI_API_KEY');
+  const partes = await partesDe(archivos, key, conteo.modo === 'foto' ? 'Foto' : 'Video');
+  const out = await generar(partes, armarPromptStock({ conteo, tienda, reglas, cantidad: archivos.length, duraciones }), SCHEMA_STOCK, key);
+  const porId = Object.fromEntries((out.reglas || []).map((r) => [r.id, r]));
+  out.reglas = reglas.map((r) => porId[r.id] || { id: r.id, cumple: 'No se puede relevar', motivo: 'Sin respuesta del modelo' });
+  out.contado = Math.max(0, Math.round(Number(out.contado) || 0));
   return out;
 }

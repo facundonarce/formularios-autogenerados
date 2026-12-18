@@ -9,7 +9,7 @@ const db = {
   Tiendas: TIENDAS.slice(0, 3).map((t) => ({ ...t, activa: 'SI' })),
   Preguntas: PREGUNTAS.map((p) => ({ ...p, num: String(p.num) })),
   Tomas: TOMAS.map((t) => ({ ...t, segundos_min: String(t.segundos_min), solo: t.solo || '' })),
-  Formularios: [], Evidencias: [], Respuestas: [], Usuarios: USUARIOS,
+  Formularios: [], Evidencias: [], Respuestas: [], Usuarios: USUARIOS, Stock: [], Conteos: [],
 };
 const filas = (t) => db[t].map((o, i) => ({ ...Object.fromEntries(SHEET_SCHEMA[t].map((h) => [h, o[h] == null ? '' : typeof o[h] === 'object' ? JSON.stringify(o[h]) : String(o[h])])), _row: i + 2 }));
 
@@ -25,9 +25,14 @@ mock.module('../api/_lib/sheets.js', {
   },
 });
 const llamadasGemini = [];
+const llamadasStock = [];
 const llamadasDuraciones = [];
 mock.module('../api/_lib/gemini.js', {
   namedExports: {
+    contarStock: async ({ archivos, conteo, reglas }) => {
+      llamadasStock.push({ archivos: archivos.length, modo: conteo.modo });
+      return { contado: 3, etiqueta_coincide: true, reglas: reglas.map((r) => ({ id: r.id, cumple: r.id === 'apilamiento' ? 'No' : 'Si', motivo: 'visto' })), motivo: '3 cajas en 1 pila', confianza: 88, segundo: 2, video: 1, foto: 2 };
+    },
     evaluarToma: async ({ videos, preguntas, duraciones }) => {
       llamadasDuraciones.push(duraciones);
       llamadasGemini.push({ videos: videos.length });
@@ -459,4 +464,52 @@ test('ajustes del 18/12: preguntas fuera, Equipo de cuerpo entero y concordancia
   const { elegirProductos } = await import('../shared/logic.js');
   const r = elegirProductos({ productos: ['la mochila'], ubicaciones: ['más alejado de la vidriera'], n: 1 });
   assert.equal(r[0], 'La mochila exhibida más alejada de la vidriera');
+});
+
+test('control de stock: se arma con lo marcado, se cuenta con foto o video y sale el PDF', async () => {
+  const tienda = db.Tiendas[0];
+  db.Stock.push(
+    { tienda_id: tienda.id, sku: 'BEV-V3-NM', producto: 'Cochecito Beverly V3', color: 'Negro melange', categoria: 'Cochecitos', stock_sistema: '5', contar: 'SI' },
+    { tienda_id: tienda.id, sku: 'BUT-X1', producto: 'Butaca X1', color: 'Gris', categoria: 'Butacas', stock_sistema: '3', contar: 'si' },
+    { tienda_id: tienda.id, sku: 'CUNA-Z', producto: 'Cuna Z', color: 'Blanca', categoria: 'Cunas', stock_sistema: '2', contar: '' },
+    { tienda_id: db.Tiendas[1].id, sku: 'OTRA', producto: 'Otra', color: '', categoria: 'Baño', stock_sistema: '1', contar: 'SI' },
+  );
+  const { crearControlStock, resumenBase } = await import('../api/_lib/stock.js');
+  const res = await resumenBase();
+  assert.equal(res.tiendas.find((t) => t.tienda_id === tienda.id).marcados, 2);
+  let n = 0;
+  const rng = () => [0.2, 0.8][n++ % 2]; // el primero foto, el segundo video
+  const r = await crearControlStock(await s.cargar(), tienda.id, admin, 'https://x', { rng });
+  assert.equal(r.productos, 2);
+  await assert.rejects(async () => crearControlStock(await s.cargar(), tienda.id, admin, 'https://x'), /en curso/);
+  const f = db.Formularios.find((x) => x.id === r.id);
+  assert.equal(f.tipo, 'stock');
+  const conteos = db.Conteos.filter((c) => c.formulario_id === f.id);
+  assert.deepEqual(conteos.map((c) => c.modo), ['foto', 'video']);
+
+  const p = await s.abrir(f.token);
+  assert.equal(p.tomas.length, 2);
+  assert.equal(p.tomas[0].nombre, 'Cochecito Beverly V3 Negro melange');
+  assert.match(p.tomas[0].instruccion, /una foto del cartel del sector Cochecitos/);
+  assert.equal(p.minutos, 30);
+  await s.identificar({ token: f.token, dni: '30111222', selfie: selfieB64 });
+  await s.registrarToma({ token: f.token, toma: conteos[0].id, archivos: [{ id: 'foto1' }, { id: 'foto2' }] });
+  await s.evaluarTomaPendiente(f.id, conteos[0].id);
+  const c0 = db.Conteos.find((c) => c.id === conteos[0].id);
+  assert.equal(Number(c0.contado), 3);
+  assert.equal(Number(c0.diferencia), -2);
+  assert.equal(c0.captura, 'foto2', 'en foto, la captura es la foto que eligió la IA');
+  assert.equal(llamadasStock.at(-1).archivos, 2);
+  assert.ok(!JSON.parse(c0.reglas).some((x) => x.id === 'frente_movido'), 'mover el frente no se evalúa en foto');
+
+  await s.terminar(f.token);
+  assert.equal(f.estado, 'completado');
+  assert.equal(f.tomas_faltantes, conteos[1].id);
+  assert.equal(f.cruce_camaras, 'NO');
+  await assert.rejects(async () => s.reenviarPendientes(await s.cargar(), f.id, admin, 'https://x'), /no se reenvía/);
+  const { pdf, titulo } = await s.pdfDeFormulario(await s.cargar(), f.id);
+  assert.equal(titulo, `Control de stock - ${tienda.nombre}`);
+  assert.ok(pdf.length > 1000);
+  const ds = s.dataset(await s.cargar());
+  assert.equal(ds.conteos.filter((c) => c.formulario_id === f.id).length, 2);
 });

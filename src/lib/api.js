@@ -41,6 +41,12 @@ const USUARIO_DEMO = { email: 'facundoarce@biamex.com', nombre: 'Facundo Arce', 
 async function accionDemo(b) {
   await espera(350);
   const db = demoDb();
+  if (b.accion === 'stock_resumen') {
+    return { total: 120, tiendas: db.tiendas.slice(0, 6).map((t, i) => ({ tienda_id: t.id, productos: 20, marcados: [3, 0, 5, 2, 0, 4][i], actualizado_at: new Date().toISOString() })) };
+  }
+  if (b.accion === 'control_stock') {
+    return { ok: true, id: 'S-DEMO-2', link: `${location.origin}${location.pathname}#/f/demo`, productos: 3, quedaron_afuera: 0 };
+  }
   const f = db.formularios.find((x) => x.id === b.formulario);
   if (b.accion === 'reenviar') {
     const raiz = f.origen_id || f.id;
@@ -127,6 +133,13 @@ export const api = {
     return cacheCapturas.get(respuestaId);
   },
 
+  // Foto o captura de un producto contado en un control de stock (object URL, o null en el demo).
+  async capturaConteo(conteoId) {
+    if (DEMO) return null;
+    const r = await fetch(`/api/captura?conteo=${encodeURIComponent(conteoId)}`, { headers: tokenGoogle ? { Authorization: `Bearer ${tokenGoogle}` } : {} });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `Error ${r.status}`);
+    return URL.createObjectURL(await r.blob());
+  },
   async dataset() {
     if (DEMO) { await espera(600); return { ...clonar(demoDb()), sincronizado: new Date().toISOString(), usuario: USUARIO_DEMO }; }
     return pedir('/api/admin');
@@ -141,6 +154,19 @@ export const api = {
       await espera(500);
       // En el demo, ?minutos= y ?max= acortan los tiempos para probar el cierre y el corte de los videos.
       const q = new URLSearchParams(location.search);
+      // ?stock=1: control de stock de ejemplo (un producto con fotos y otro con video).
+      if (q.get('stock')) {
+        const { instruccionConteo, mostrarConteo, nombreProducto } = await import('../../shared/stock.js');
+        const cs = [
+          { id: 'C-1', producto: 'Cochecito Beverly V3', color: 'Negro melange', categoria: 'Cochecitos', modo: 'foto' },
+          { id: 'C-2', producto: 'Butaca X1', color: 'Gris', categoria: 'Butacas', modo: 'video' },
+        ];
+        return {
+          id: 'S-DEMO', tienda: { nombre: 'Tienda Recoleta', pais: 'Argentina' }, tipo: 'stock', limite: null, identificado: false,
+          minutos: Number(q.get('minutos')) || 30, minutos_ultima: 30, max_video_seg: Number(q.get('max')) || 120, productos: [],
+          tomas: cs.map((c) => ({ id: c.id, nombre: nombreProducto(c), modo: c.modo, instruccion: instruccionConteo(c), mostrar: mostrarConteo(c), hecha: false })),
+        };
+      }
       const productos = ['El cochecito exhibido más cerca de la caja', 'La butaca para auto exhibida en la tarima principal', 'La cuna exhibida más cerca del espejo'];
       const tomas = ['T3', 'T1', 'T6', 'T5'].map((id) => {
         const t = TOMAS.find((x) => x.id === id);

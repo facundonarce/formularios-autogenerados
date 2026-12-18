@@ -110,6 +110,24 @@ export function generarDemo(ahora = new Date()) {
     for (let k = evidencias.length - 1; k >= 0; k--) if (evidencias[k].formulario_id === f.id) evidencias.splice(k, 1);
   });
 
+  // Control de stock de ejemplo (completado) para ver la pantalla del panel.
+  const conteos = [];
+  const t0 = tiendas[0];
+  const fs = { id: 'S-DEMO-1', tienda_id: t0.id, tipo: 'stock', estado: 'completado', enviado_at: new Date(ahora - 86400000).toISOString(),
+    iniciado_at: new Date(ahora - 86400000 + 120000).toISOString(), completado_at: new Date(ahora - 86400000 + 900000).toISOString(), dni: '30111222', tomas: '', tomas_faltantes: '' };
+  [['BEV-V3-NM', 'Cochecito Beverly V3', 'Negro melange', 'Cochecitos', 5, 5, 'foto'], ['BUT-X1-GR', 'Butaca X1', 'Gris', 'Butacas', 3, 2, 'video'], ['CUN-Z-BL', 'Cuna Z', 'Blanca', 'Cunas', 2, 2, 'video']]
+    .forEach(([sku, producto, color, categoria, sis, cont, modo], i) => {
+      const reglas = [['sectorizado', 'Si', `Cartel de ${categoria} visible al lado`], ['apilamiento', i === 1 ? 'No' : 'Si', i === 1 ? 'Una caja apoyada de costado arriba de la pila' : 'Cajas horizontales, sin aplastar'],
+        ['colores', 'Si', 'Una sola pila del mismo color'], ['etiquetas', 'Si', 'Se leen todas las etiquetas']].concat(modo === 'video' ? [['frente_movido', i === 2 ? 'No' : 'Si', i === 2 ? 'No se movió la pila de adelante' : 'Movió la pila de adelante']] : [])
+        .map(([rid, cumple, motivo]) => ({ id: rid, cumple, motivo }));
+      const c = { id: `C-DEMO-${i + 1}`, formulario_id: fs.id, tienda_id: t0.id, sku, producto, color, categoria, stock_sistema: sis, modo,
+        contado: cont, diferencia: cont - sis, etiqueta_coincide: 'SI', reglas, motivo: `${cont} cajas en una pila junto al cartel de ${categoria}; etiquetas ${sku} legibles`, confianza: 85, evaluado_at: fs.completado_at };
+      conteos.push(c);
+      evidencias.push({ id: id('E'), formulario_id: fs.id, toma: c.id, url: '', segundos: modo === 'video' ? 40 : '', creado_at: fs.completado_at, evaluado_at: fs.completado_at });
+    });
+  fs.tomas = conteos.map((c) => c.id).join(',');
+  formularios.push(fs);
+
   return {
     config: CONFIG_DEFAULT,
     tiendas: tiendas.map(({ _calidad, ...t }) => ({ ...t, link_tablet: typeof location !== 'undefined' ? `${location.origin}${location.pathname}#/t/demo` : '' })),
@@ -119,6 +137,7 @@ export function generarDemo(ahora = new Date()) {
     evidencias,
     respuestas,
     usuarios: USUARIOS,
+    conteos,
     sincronizado: ahora.toISOString(),
   };
 }

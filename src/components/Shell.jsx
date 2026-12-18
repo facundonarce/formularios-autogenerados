@@ -2,7 +2,7 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
-  LayoutDashboard, ClipboardList, RotateCcw, ScanEye, CalendarClock, Store, ListChecks, RefreshCw, LogOut, Menu, X, Tablet,
+  LayoutDashboard, ClipboardList, RotateCcw, ScanEye, CalendarClock, Store, ListChecks, RefreshCw, LogOut, Menu, X, Tablet, Boxes,
 } from 'lucide-react';
 import { useDatos } from '../lib/datos.jsx';
 import { useAuth } from '../lib/auth.jsx';
@@ -12,6 +12,7 @@ import { Boton, Spinner } from './ui.jsx';
 export const RUTAS = [
   { path: '/', titulo: 'Resumen', modulo: 'Auditoría', icon: LayoutDashboard },
   { path: '/formularios', titulo: 'Formularios', modulo: 'Auditoría', icon: ClipboardList },
+  { path: '/stock', titulo: 'Control de stock', modulo: 'Auditoría', icon: Boxes },
   { path: '/reenvios', titulo: 'Reenvíos', modulo: 'Gestión', icon: RotateCcw, badge: 'reenvios' },
   { path: '/revision', titulo: 'Revisión', modulo: 'Gestión', icon: ScanEye, badge: 'revision' },
   { path: '/programacion', titulo: 'Programación', modulo: 'Configuración', icon: CalendarClock },

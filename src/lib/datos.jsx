@@ -52,7 +52,19 @@ function derivar(data) {
   const cadenas = {};
   for (const f of data.formularios) (cadenas[f.origen_id || f.id] ||= []).push(f);
 
-  const formularios = data.formularios.map((f) => {
+  // Los controles de stock van en su propia pantalla: no son auditorías ni suman al puntaje.
+  const conteosPorForm = {};
+  for (const c of data.conteos || []) (conteosPorForm[c.formulario_id] ||= []).push(c);
+  const controlesStock = data.formularios.filter((f) => f.tipo === 'stock' && tiendaPorId[f.tienda_id]).map((f) => {
+    const conteos = String(f.tomas || '').split(',').filter(Boolean).map((cid) => (conteosPorForm[f.id] || []).find((c) => c.id === cid)).filter(Boolean);
+    return {
+      ...f, tienda: tiendaPorId[f.tienda_id], conteos, evidencias: evPorForm[f.id] || [], fechaRef: f.enviado_at,
+      evaluados: conteos.filter((c) => c.evaluado_at).length,
+      conDiferencia: conteos.filter((c) => c.evaluado_at && Number(c.diferencia) !== 0).length,
+    };
+  });
+
+  const formularios = data.formularios.filter((f) => f.tipo !== 'stock').map((f) => {
     const cadena = cadenas[f.origen_id || f.id] || [f];
     const reenviosUsados = Math.max(0, ...cadena.map((x) => Number(x.reenvio_n || 0)));
     const resp = respPorForm[f.id] || [];
@@ -109,7 +121,7 @@ function derivar(data) {
 
   return {
     tiendaPorId, preguntaPorNum, tomaPorId, formPorId, max,
-    formularios, pendientesReenvio, incompletos, respuestasPendientes, crucesPendientes,
+    formularios, controlesStock, pendientesReenvio, incompletos, respuestasPendientes, crucesPendientes,
     puntajeMensual, meses, registros, paises: [...new Set(data.tiendas.map((t) => t.pais))].sort(),
   };
 }

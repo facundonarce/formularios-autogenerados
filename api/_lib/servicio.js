@@ -11,8 +11,9 @@ import { descargar, subirChico, hacerPublico, linkPublico } from './drive.js';
 import { extraerCuadro, videoDelMotivo } from './captura.js';
 import { generarPdf } from './reporte.js';
 import { error } from './http.js';
+import { esStock, tomasStock, evaluarConteo, datosReporteStock } from './stock.js';
 
-const TABLAS = ['Config', 'Tiendas', 'Preguntas', 'Tomas', 'Formularios', 'Evidencias', 'Respuestas', 'Usuarios'];
+const TABLAS = ['Config', 'Tiendas', 'Preguntas', 'Tomas', 'Formularios', 'Evidencias', 'Respuestas', 'Usuarios', 'Conteos'];
 
 export async function cargar(tablas = TABLAS) {
   const t = await leerTablas(tablas);
@@ -25,6 +26,7 @@ export async function cargar(tablas = TABLAS) {
     evidencias: t.Evidencias || [],
     respuestas: t.Respuestas || [],
     usuarios: t.Usuarios || [],
+    conteos: t.Conteos || [],
   };
 }
 
@@ -291,6 +293,8 @@ const tomasHechas = (ctx, f) => new Set(ctx.evidencias.filter((e) => e.formulari
 // Cuando solo falta la última toma, el tiempo total pasa a ventana_ultima_toma_min (20).
 export function limiteDe(ctx, f) {
   if (!f.iniciado_at) return null;
+  // Control de stock: un solo plazo, sin la extensión de la última toma.
+  if (esStock(f)) return new Date(new Date(f.iniciado_at).getTime() + (Number(ctx.config.ventana_stock_min) || 30) * 60000);
   const hechas = tomasHechas(ctx, f);
   const faltan = tomasDe(f).filter((id) => !hechas.has(id)).length;
   const min = faltan <= 1
@@ -311,11 +315,11 @@ function payloadTablet(ctx, f) {
     codigo: f.codigo,
     limite: limite ? iso(limite) : null,
     identificado: !!f.iniciado_at,
-    minutos: Number(ctx.config.ventana_completar_min),
-    minutos_ultima: Math.max(Number(ctx.config.ventana_completar_min), Number(ctx.config.ventana_ultima_toma_min) || 0),
+    minutos: esStock(f) ? Number(ctx.config.ventana_stock_min) || 30 : Number(ctx.config.ventana_completar_min),
+    minutos_ultima: esStock(f) ? Number(ctx.config.ventana_stock_min) || 30 : Math.max(Number(ctx.config.ventana_completar_min), Number(ctx.config.ventana_ultima_toma_min) || 0),
     max_video_seg: Number(ctx.config.max_video_seg) || 120,
     productos: parseJson(f.productos, []), sectores: parseJson(f.sectores, []), sectores_stock: parseJson(f.sectores_stock, []),
-    tomas: ids.map((id) => {
+    tomas: esStock(f) ? tomasStock(ctx, f, hechas) : ids.map((id) => {
       const t = ctx.tomas.find((x) => x.id === id) || { id, nombre: id, instruccion: '' };
       return { id, nombre: t.nombre, instruccion: t.instruccion, mostrar: listaMostrar(t, f), hecha: hechas.has(id) };
     }),
@@ -323,7 +327,7 @@ function payloadTablet(ctx, f) {
 }
 
 export async function abrir(token) {
-  const ctx = await cargar(['Config', 'Tiendas', 'Tomas', 'Formularios', 'Evidencias']);
+  const ctx = await cargar(['Config', 'Tiendas', 'Tomas', 'Formularios', 'Evidencias', 'Conteos']);
   const f = porToken(ctx, token);
   const ahora = new Date();
   if (f.estado === 'enviado') {
@@ -349,7 +353,7 @@ const limpiarDni = (v) => String(v || '').replace(/[.\s-]/g, '').toUpperCase();
 // Paso 1 y 2 en la tablet: DNI y selfie. Con la selfie guardada empiezan a correr los minutos para completar.
 // Si se vuelve a llamar (recarga de la tablet), devuelve el formulario sin cambiar nada.
 export async function identificar({ token, dni, selfie }) {
-  const ctx = await cargar(['Config', 'Tiendas', 'Tomas', 'Formularios', 'Evidencias']);
+  const ctx = await cargar(['Config', 'Tiendas', 'Tomas', 'Formularios', 'Evidencias', 'Conteos']);
   const f = porToken(ctx, token);
   if (f.estado !== 'abierto') throw error(410, 'Este formulario ya no está disponible.');
   if (f.iniciado_at) return payloadTablet(ctx, f);
@@ -395,15 +399,15 @@ export function validarSubida(ctx, token) {
 // Registra los videos de una toma (uno o varios clips ya subidos a Drive) SIN evaluarlos:
 // la tablet sigue enseguida y la IA corre después (evaluarTomaPendiente, o la tarea programada como respaldo).
 export async function registrarToma({ token, toma, archivos, archivo, segundos }) {
-  const ctx = await cargar(['Config', 'Tiendas', 'Tomas', 'Formularios', 'Evidencias']);
+  const ctx = await cargar(['Config', 'Tiendas', 'Tomas', 'Formularios', 'Evidencias', 'Conteos']);
   const f = validarSubida(ctx, token);
-  const tomaDef = ctx.tomas.find((t) => t.id === toma);
+  const tomaDef = esStock(f) || ctx.tomas.find((t) => t.id === toma);
   if (!tomaDef || !String(f.tomas).split(',').includes(toma)) throw error(400, 'Toma inválida');
   if (ctx.evidencias.some((e) => e.formulario_id === f.id && e.toma === toma)) throw error(409, 'Esta toma ya se cargó');
 
   const clips = (Array.isArray(archivos) && archivos.length ? archivos : archivo ? [{ ...archivo, segundos }] : [])
     .filter((a) => a?.id);
-  if (!clips.length) throw error(400, 'Falta el video');
+  if (!clips.length) throw error(400, esStock(f) ? 'Falta la foto o el video' : 'Falta el video');
   if (clips.length > MAX_CLIPS) throw error(400, `Máximo ${MAX_CLIPS} videos por toma`);
   const ahora = iso(new Date());
   const evs = clips.map((a) => ({
@@ -459,6 +463,7 @@ function segundoValido(x, evs) {
 // Evalúa (o reevalúa) todos los videos de una toma juntos y carga sus respuestas.
 // Si falla, deja el error con el número de intento en cada clip de la toma.
 async function evaluarGrupo(ctx, f, evs) {
+  if (esStock(f)) return evaluarConteo(ctx, f, evs);
   const tienda = tiendaDe(ctx, f.tienda_id);
   const toma = evs[0].toma;
   const tomaDef = ctx.tomas.find((t) => t.id === toma) || { id: toma, nombre: toma, instruccion: '' };
@@ -596,7 +601,7 @@ async function reintentarPendientes(ctx, ahora = Date.now()) {
 
 export async function finalizar(ctx, f, { motivo = 'completo' } = {}) {
   const tienda = tiendaDe(ctx, f.tienda_id);
-  const cruce = Math.random() < Number(ctx.config.cruce_camaras) ? 'SI' : 'NO';
+  const cruce = !esStock(f) && Math.random() < Number(ctx.config.cruce_camaras) ? 'SI' : 'NO';
   const hechas = tomasHechas(ctx, f);
   const faltantes = tomasDe(f).filter((id) => !hechas.has(id));
   // Si lo cierra la tarea programada por tiempo, el fin es cuando se terminó el tiempo (no cuando corrió la tarea).
@@ -604,7 +609,9 @@ export async function finalizar(ctx, f, { motivo = 'completo' } = {}) {
   const fin = limite && limite < new Date() ? limite : new Date();
   await actualizarFilas('Formularios', [{ _row: f._row, estado: 'completado', completado_at: iso(fin), token: '', cruce_camaras: cruce, tomas_faltantes: faltantes.join(',') }]);
   Object.assign(f, { estado: 'completado', completado_at: iso(fin), tomas_faltantes: faltantes.join(',') });
-  if (faltantes.length) {
+  if (faltantes.length && esStock(f)) {
+    await slack.avisarAuditoria(`${tienda.nombre} terminó el control de stock ${f.id} sin cargar ${faltantes.length} de ${tomasDe(f).length} productos${motivo === 'tiempo' ? ' (se terminó el tiempo)' : ''}.`);
+  } else if (faltantes.length) {
     await slack.avisarAuditoria(`${tienda.nombre} terminó el formulario ${f.id} sin las tomas ${faltantes.join(', ')}${motivo === 'tiempo' ? ' (se terminó el tiempo)' : ''}. Se pueden reenviar desde el panel.`);
   }
   await slack.actualizarAviso({ canal: f.slack_channel, ts: f.slack_ts, texto: `Formulario completado${motivo === 'tiempo' ? ' (cerrado por tiempo)' : ''} · ${tienda.nombre}` });
@@ -719,6 +726,10 @@ export async function armarDatosReporte(ctx, f, { imagenes = true } = {}) {
 export async function pdfDeFormulario(ctx, formId) {
   const f = ctx.formularios.find((x) => x.id === formId);
   if (!f) throw error(404, 'Formulario no encontrado');
+  if (esStock(f)) {
+    const datos = await datosReporteStock(ctx, f, { fechaLocal });
+    return { pdf: await generarPdf(datos), nombre: `ControlStock_${f.tienda_id}_${String(f.completado_at || f.enviado_at || '').slice(0, 10)}_${f.id}.pdf`, titulo: datos.titulo };
+  }
   const datos = await armarDatosReporte(ctx, f);
   return { pdf: await generarPdf(datos), nombre: `Auditoria_${f.tienda_id}_${String(f.completado_at || f.enviado_at || '').slice(0, 10)}_${f.id}.pdf`, titulo: datos.titulo };
 }
@@ -805,6 +816,7 @@ async function reportesPendientes(ctx) {
 export async function reenviar(ctx, formId, usuario, cuando, baseUrl) {
   const f = ctx.formularios.find((x) => x.id === formId);
   if (!f) throw error(404, 'Formulario no encontrado');
+  if (esStock(f)) throw error(400, 'Un control de stock no se reenvía: generá uno nuevo desde Control de stock');
   if (!['cancelado', 'vencido'].includes(f.estado)) throw error(400, 'Solo se reenvían formularios cancelados o vencidos');
   const ch = cadena(ctx, f);
   const n = Math.max(...ch.map((x) => Number(x.reenvio_n || 0)));
@@ -827,6 +839,7 @@ export async function reenviar(ctx, formId, usuario, cuando, baseUrl) {
 export async function reenviarPendientes(ctx, formId, usuario, baseUrl) {
   const f = ctx.formularios.find((x) => x.id === formId);
   if (!f) throw error(404, 'Formulario no encontrado');
+  if (esStock(f)) throw error(400, 'Un control de stock no se reenvía: generá uno nuevo desde Control de stock');
   const faltantes = tomasDe({ tomas: f.tomas_faltantes });
   if (f.estado !== 'completado' || !faltantes.length) throw error(400, 'Este formulario no tiene tomas pendientes');
   if (ctx.formularios.some((x) => x.origen_id === f.id && x.motivo_envio === 'pendientes' && x.estado !== 'cancelado' && x.estado !== 'vencido' && x.estado !== 'no_realizado')) {
@@ -884,6 +897,7 @@ export function dataset(ctx, baseUrl = '') {
     evidencias: ctx.evidencias.map(({ _row, ...e }) => e),
     respuestas: ctx.respuestas.map(({ _row, ...r }) => r),
     usuarios: ctx.usuarios.map(({ _row, ...u }) => u),
+    conteos: ctx.conteos.map(({ _row, ...c }) => ({ ...c, reglas: parseJson(c.reglas, []) })),
     sincronizado: new Date().toISOString(),
   };
 }
