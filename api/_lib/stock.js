@@ -3,7 +3,7 @@
 // como foto o como video al azar. La IA cuenta las cajas, mira las etiquetas y revisa las reglas de stock.
 // No lleva puntaje: el resultado es la diferencia contra el sistema y el checklist de reglas.
 import { randomToken, randomCode } from '../../shared/logic.js';
-import { armarConteos, instruccionConteo, mostrarConteo, nombreProducto, reglasDe, marcadaParaContar, REGLAS_STOCK } from '../../shared/stock.js';
+import { armarConteos, instruccionConteo, mostrarConteo, nombreProducto, reglasDe, REGLAS_STOCK } from '../../shared/stock.js';
 import { leerTablas, agregarFilas, actualizarFilas, parseJson } from './sheets.js';
 import { contarStock } from './gemini.js';
 import { descargar, subirChico, hacerPublico, linkPublico } from './drive.js';
@@ -18,48 +18,74 @@ export const esStock = (f) => f?.tipo === 'stock';
 
 /* ---------------- Base de stock ---------------- */
 
-// Única puerta a la base de stock. Hoy lee la pestaña "Stock" de la planilla; cuando esté el acceso
-// al SQL, esta función pasa a consultarlo y el resto del control de stock no cambia.
-export async function leerBaseStock() {
-  return (await leerTablas(['Stock'])).Stock || [];
+const normalizar = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/^(tienda|revendedor)\s+/, '').replace(/\s*\([^)]*\)\s*$/, '').replace(/\s+/g, ' ').trim();
+
+// La columna "tienda" de la base puede traer el id o el nombre (con o sin "Tienda", sin el país entre paréntesis, con o sin tildes).
+function resolverTienda(tiendas, valor) {
+  const v = normalizar(valor);
+  if (!v) return null;
+  return tiendas.find((t) => normalizar(t.id) === v) || tiendas.find((t) => normalizar(t.nombre) === v) || null;
 }
 
-// Para el panel: cuántos productos hay marcados para contar en cada tienda.
-export async function resumenBase() {
-  const base = await leerBaseStock();
+// Única puerta a la base de stock. Hoy lee la pestaña "Stock" de la planilla (SKU, nombre, tienda, stock);
+// cuando esté el acceso al SQL, esta función pasa a consultarlo y el resto del control de stock no cambia.
+export async function leerBaseStock(ctx) {
+  const filas = (await leerTablas(['Stock'])).Stock || [];
+  return filas.filter((s) => String(s.sku || s.nombre || '').trim()).map((s) => {
+    const t = resolverTienda(ctx.tiendas, s.tienda);
+    return {
+      tienda_id: t?.id || '', tienda_texto: String(s.tienda || ''), sku: String(s.sku || '').trim(), producto: String(s.nombre || '').trim(),
+      color: '', categoria: String(s.categoria || '').trim(), stock_sistema: Number(String(s.stock).replace(',', '.')) || 0,
+    };
+  });
+}
+
+// Para el panel: cuántos productos tiene cada tienda en la base, y qué filas no se pudieron asociar a una tienda.
+export async function resumenBase(ctx) {
+  const base = await leerBaseStock(ctx);
   const porTienda = {};
-  for (const s of base) {
-    const t = (porTienda[s.tienda_id] ||= { tienda_id: s.tienda_id, productos: 0, marcados: 0, actualizado_at: '' });
+  for (const s of base.filter((x) => x.tienda_id)) {
+    const t = (porTienda[s.tienda_id] ||= { tienda_id: s.tienda_id, productos: 0, unidades: 0 });
     t.productos += 1;
-    if (marcadaParaContar(s)) t.marcados += 1;
-    if (String(s.actualizado_at) > t.actualizado_at) t.actualizado_at = String(s.actualizado_at);
+    t.unidades += s.stock_sistema;
   }
-  return { tiendas: Object.values(porTienda), total: base.length };
+  const sinTienda = [...new Set(base.filter((x) => !x.tienda_id).map((x) => x.tienda_texto || '(vacía)'))];
+  return { tiendas: Object.values(porTienda), total: base.length, sin_tienda: sinTienda };
+}
+
+export async function productosDeTienda(ctx, tiendaId) {
+  return (await leerBaseStock(ctx)).filter((s) => s.tienda_id === tiendaId)
+    .map(({ sku, producto, stock_sistema, categoria }) => ({ sku, nombre: producto, stock: stock_sistema, categoria }));
 }
 
 /* ---------------- Envío ---------------- */
 
-// Arma un control de stock para una tienda con los productos marcados en la base y devuelve el link.
+// Arma un control de stock para una tienda con los productos elegidos (por SKU) y devuelve el link.
+// Por ahora los productos se eligen a mano en el panel; después se definen las reglas para elegirlos solos.
 // No manda nada solo: el link se copia del panel y se envía a mano, como la auditoría.
-export async function crearControlStock(ctx, tiendaId, usuario, baseUrl, { rng = Math.random } = {}) {
+export async function crearControlStock(ctx, tiendaId, usuario, baseUrl, { skus = [], rng = Math.random } = {}) {
   const tienda = ctx.tiendas.find((t) => t.id === tiendaId);
   if (!tienda) throw error(404, 'Tienda no encontrada');
   if (ctx.formularios.some((f) => f.tienda_id === tiendaId && esStock(f) && ['enviado', 'abierto'].includes(f.estado))) {
     throw error(409, 'Esta tienda ya tiene un control de stock en curso');
   }
-  const marcados = (await leerBaseStock()).filter((s) => s.tienda_id === tiendaId && marcadaParaContar(s));
-  if (!marcados.length) throw error(400, 'No hay productos marcados para contar en esta tienda');
   const max = Number(ctx.config.max_productos_stock) || 8;
+  const pedidos = [...new Set(skus.map((x) => String(x).trim()).filter(Boolean))];
+  if (!pedidos.length) throw error(400, 'Elegí al menos un producto para contar');
+  if (pedidos.length > max) throw error(400, `Se pueden contar hasta ${max} productos por control`);
+  const base = (await leerBaseStock(ctx)).filter((s) => s.tienda_id === tiendaId);
+  const elegidos = pedidos.map((sku) => base.find((s) => s.sku === sku)).filter(Boolean);
+  if (elegidos.length !== pedidos.length) throw error(400, 'Algún producto elegido ya no está en la base de esta tienda');
   const ahora = new Date();
   const f = {
     id: nuevoId('S'), token: randomToken(28), codigo: randomCode(), tienda_id: tienda.id, tipo: 'stock', estado: 'enviado',
     programado_para: iso(ahora), enviado_at: iso(ahora), reenvio_n: 0, reenviado_por: usuario?.email || '', origen_id: '', motivo_envio: '',
   };
-  const conteos = armarConteos(marcados.slice(0, max), { formularioId: f.id, tiendaId: tienda.id, rng, nuevoId });
+  const conteos = armarConteos(elegidos, { formularioId: f.id, tiendaId: tienda.id, rng, nuevoId });
   f.tomas = conteos.map((c) => c.id).join(',');
   await agregarFilas('Formularios', [f]);
   await agregarFilas('Conteos', conteos);
-  return { ok: true, id: f.id, link: `${baseUrl}/f/${f.token}`, productos: conteos.length, quedaron_afuera: Math.max(0, marcados.length - max) };
+  return { ok: true, id: f.id, link: `${baseUrl}/conteo/${f.token}`, productos: conteos.length };
 }
 
 /* ---------------- Tablet ---------------- */

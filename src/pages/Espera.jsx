@@ -65,13 +65,13 @@ export default function Espera() {
           <div className="text-center text-white max-w-md w-full">
             <BellRing className="w-14 h-14 mx-auto mb-4 pulso" />
             <div className="text-3xl font-bold">{p.estado === 'abierto' ? 'Tenés un formulario en curso' : 'Tenés un formulario nuevo'}</div>
-            <p className="text-lg opacity-90 mt-2">{p.tipo === 'mensual' ? 'Relevamiento mensual' : 'Auditoría autogestionada'}</p>
+            <p className="text-lg opacity-90 mt-2">{p.tipo === 'stock' ? 'Control de stock' : p.tipo === 'mensual' ? 'Relevamiento mensual' : 'Auditoría autogestionada'}</p>
             {p.estado === 'enviado' && resto != null && (
               <div className="mt-5 inline-flex items-center gap-2 bg-white/15 rounded-xl px-4 py-2 text-xl font-bold tabular-nums">
                 <Clock className="w-5 h-5" />{Math.floor(resto / 60)}:{String(resto % 60).padStart(2, '0')} para empezar
               </div>
             )}
-            <button onClick={() => navegar(`/f/${p.token}`)}
+            <button onClick={() => navegar(`/${p.tipo === 'stock' ? 'conteo' : 'f'}/${p.token}`)}
               className="mt-8 w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-white text-marca px-5 py-5 text-xl font-bold">
               <Camera className="w-6 h-6" />{p.estado === 'abierto' ? 'Continuar' : 'Empezar ahora'}
             </button>

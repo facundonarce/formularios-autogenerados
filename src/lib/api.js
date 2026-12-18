@@ -42,10 +42,15 @@ async function accionDemo(b) {
   await espera(350);
   const db = demoDb();
   if (b.accion === 'stock_resumen') {
-    return { total: 120, tiendas: db.tiendas.slice(0, 6).map((t, i) => ({ tienda_id: t.id, productos: 20, marcados: [3, 0, 5, 2, 0, 4][i], actualizado_at: new Date().toISOString() })) };
+    return { total: 120, sin_tienda: [], tiendas: db.tiendas.slice(0, 6).map((t, i) => ({ tienda_id: t.id, productos: 20, unidades: [64, 51, 80, 47, 33, 58][i] })) };
+  }
+  if (b.accion === 'stock_productos') {
+    return { productos: [['BEV-V3-NM', 'Cochecito Beverly V3 Negro melange', 5, 'Cochecitos'], ['BUT-X1-GR', 'Butaca X1 Gris', 3, 'Butacas'], ['CUN-Z-BL', 'Cuna Z Blanca', 2, 'Cunas'],
+      ['MOC-P-AZ', 'Mochila Porteo Azul', 7, 'Porteo'], ['SIL-C-RO', 'Silla de comer C Roja', 4, 'Sillas de comer'], ['MEC-M-BE', 'Mecedora M Beige', 1, 'Mecedoras']]
+      .map(([sku, nombre, stock, categoria]) => ({ sku, nombre, stock, categoria })) };
   }
   if (b.accion === 'control_stock') {
-    return { ok: true, id: 'S-DEMO-2', link: `${location.origin}${location.pathname}#/f/demo`, productos: 3, quedaron_afuera: 0 };
+    return { ok: true, id: 'S-DEMO-2', link: `${location.origin}${location.pathname}?stock=1#/conteo/demo`, productos: (b.skus || []).length };
   }
   const f = db.formularios.find((x) => x.id === b.formulario);
   if (b.accion === 'reenviar') {

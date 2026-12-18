@@ -891,7 +891,7 @@ export function dataset(ctx, baseUrl = '') {
     tomas: ctx.tomas,
     formularios: ctx.formularios.map(({ token, codigo, _row, ...f }) => ({
       ...f, productos: parseJson(f.productos, []), sectores: parseJson(f.sectores, []), sectores_stock: parseJson(f.sectores_stock, []),
-      link: token && ['enviado', 'abierto'].includes(f.estado) ? `${baseUrl}/f/${token}` : '',
+      link: token && ['enviado', 'abierto'].includes(f.estado) ? `${baseUrl}/${f.tipo === 'stock' ? 'conteo' : 'f'}/${token}` : '',
     })),
     tiendas: ctx.tiendas.map(({ _row, ...t }) => ({ ...t, link_tablet: t.clave ? `${baseUrl}/t/${t.clave}` : '' })),
     evidencias: ctx.evidencias.map(({ _row, ...e }) => e),

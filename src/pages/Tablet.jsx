@@ -1,6 +1,6 @@
 // Flujo del encargado en la tablet: link de un solo uso, tomas en video en vivo, código en voz alta,
 // temporizador y opción de cancelar si entra un cliente. No permite subir archivos de la galería.
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState, createContext, useContext } from 'react';
 import { useParams } from 'react-router-dom';
 import { Camera, Circle, Square, Send, CheckCircle2, AlertTriangle, Timer, UserRound, Loader2, Plus, Trash2, Video, X, RotateCcw, ArrowRight, ListChecks } from 'lucide-react';
 import { api } from '../lib/api.js';
@@ -10,13 +10,20 @@ function elegirMime() {
   return opciones.find((m) => window.MediaRecorder?.isTypeSupported?.(m)) || '';
 }
 
+// El control de stock usa otro color (azul petróleo) y otra etiqueta para no confundirlo con la auditoría.
+const ESTILO_STOCK = { '--color-marca': '#0E7490', '--color-marca-bg': '#E3F4F7' };
+const EsStock = createContext(false);
+
 function Pantalla({ children }) {
+  const stock = useContext(EsStock);
   return (
-    <div className="min-h-screen bg-app flex flex-col">
-      <header className="bg-white border-b border-borde px-5 py-3 flex items-center gap-2.5">
-        <div className="w-9 h-9 rounded-xl border border-borde p-1"><img src={`${import.meta.env.BASE_URL}isologo.svg`} alt="" className="w-full h-full" /></div>
-        <span className="text-lg font-bold text-tx">CARESTINO</span>
-        <span className="text-[10px] uppercase font-bold px-1.5 py-0.5 rounded bg-marca-bg text-marca">Auditoría</span>
+    <div className="min-h-screen bg-app flex flex-col" style={stock ? ESTILO_STOCK : undefined}>
+      <header className={`border-b px-5 py-3 flex items-center gap-2.5 ${stock ? 'bg-marca border-marca' : 'bg-white border-borde'}`}>
+        <div className="w-9 h-9 rounded-xl border border-borde bg-white p-1"><img src={`${import.meta.env.BASE_URL}isologo.svg`} alt="" className="w-full h-full" /></div>
+        <span className={`text-lg font-bold ${stock ? 'text-white' : 'text-tx'}`}>CARESTINO</span>
+        {stock
+          ? <span className="text-[10px] uppercase font-bold px-1.5 py-0.5 rounded bg-white text-marca">Control de stock</span>
+          : <span className="text-[10px] uppercase font-bold px-1.5 py-0.5 rounded bg-marca-bg text-marca">Auditoría</span>}
       </header>
       <main className="flex-1 w-full max-w-3xl mx-auto p-5">{children}</main>
     </div>
@@ -484,7 +491,8 @@ function PasoSelfie({ form, onVolver, onListo, enviando, simulada }) {
 }
 
 /* ---------------- Página ---------------- */
-export default function Tablet() {
+// stock: se abrió desde un link de control de stock (/conteo/...): se ve con su propio estilo desde el principio.
+export default function Tablet({ stock: porRuta = false }) {
   const { token } = useParams();
   const demo = token === 'demo';
   const [form, setForm] = useState(null);
@@ -586,8 +594,11 @@ export default function Tablet() {
     setPaso('cancelado');
   }
 
+  const esStock = porRuta || form?.tipo === 'stock';
+  const conEstilo = (x) => <EsStock.Provider value={esStock}>{x}</EsStock.Provider>;
+
   if (error) {
-    return (
+    return conEstilo(
       <Pantalla>
         <div className="bg-white rounded-2xl border border-borde p-6 text-center mt-10">
           <AlertTriangle className="w-10 h-10 text-medio mx-auto mb-3" />
@@ -597,16 +608,16 @@ export default function Tablet() {
       </Pantalla>
     );
   }
-  if (!form) return <Pantalla><div className="flex justify-center mt-16"><Loader2 className="w-8 h-8 text-marca girar" /></div></Pantalla>;
+  if (!form) return conEstilo(<Pantalla><div className="flex justify-center mt-16"><Loader2 className="w-8 h-8 text-marca girar" /></div></Pantalla>);
 
   if (paso === 'fin' || paso === 'cancelado') {
-    return (
+    return conEstilo(
       <Pantalla>
         <div className="bg-white rounded-2xl border border-borde p-8 text-center mt-10">
           {paso === 'fin' ? <CheckCircle2 className="w-12 h-12 text-ok mx-auto mb-3" /> : <AlertTriangle className="w-12 h-12 text-medio mx-auto mb-3" />}
           <div className="text-xl font-bold text-tx">{paso === 'fin' ? '¡Listo, gracias!' : 'Formulario cancelado'}</div>
           <p className="text-sm text-tx2 mt-2">{paso === 'fin'
-            ? 'Las tomas se enviaron. Ya podés seguir con tu trabajo.'
+            ? (esStock ? 'Los conteos se enviaron. Ya podés seguir con tu trabajo.' : 'Las tomas se enviaron. Ya podés seguir con tu trabajo.')
             : 'Auditoría va a decidir si te envía un formulario nuevo. Va a aparecer en esta tablet.'}</p>
           {demo && <a href="#/" className="inline-block mt-4 text-sm text-marca font-semibold">Volver al panel</a>}
         </div>
@@ -615,8 +626,7 @@ export default function Tablet() {
   }
 
   const toma = form.tomas[indice];
-  const esStock = form.tipo === 'stock';
-  return (
+  return conEstilo(
     <Pantalla>
       <div className="flex items-center justify-between gap-3 mb-4">
         <div>

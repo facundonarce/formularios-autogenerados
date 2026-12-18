@@ -469,19 +469,26 @@ test('ajustes del 18/12: preguntas fuera, Equipo de cuerpo entero y concordancia
 test('control de stock: se arma con lo marcado, se cuenta con foto o video y sale el PDF', async () => {
   const tienda = db.Tiendas[0];
   db.Stock.push(
-    { tienda_id: tienda.id, sku: 'BEV-V3-NM', producto: 'Cochecito Beverly V3', color: 'Negro melange', categoria: 'Cochecitos', stock_sistema: '5', contar: 'SI' },
-    { tienda_id: tienda.id, sku: 'BUT-X1', producto: 'Butaca X1', color: 'Gris', categoria: 'Butacas', stock_sistema: '3', contar: 'si' },
-    { tienda_id: tienda.id, sku: 'CUNA-Z', producto: 'Cuna Z', color: 'Blanca', categoria: 'Cunas', stock_sistema: '2', contar: '' },
-    { tienda_id: db.Tiendas[1].id, sku: 'OTRA', producto: 'Otra', color: '', categoria: 'Baño', stock_sistema: '1', contar: 'SI' },
+    { sku: 'BEV-V3-NM', nombre: 'Cochecito Beverly V3 Negro melange', tienda: tienda.nombre, stock: '5', categoria: 'Cochecitos' },
+    { sku: 'BUT-X1', nombre: 'Butaca X1 Gris', tienda: tienda.id, stock: '3', categoria: 'Butacas' },
+    { sku: 'CUNA-Z', nombre: 'Cuna Z Blanca', tienda: tienda.nombre.toUpperCase().replace(/^TIENDA /, ''), stock: '2', categoria: '' },
+    { sku: 'OTRA', nombre: 'Otra', tienda: db.Tiendas[1].nombre, stock: '1', categoria: '' },
+    { sku: 'X', nombre: 'Sin tienda', tienda: 'Tienda Inexistente', stock: '1', categoria: '' },
   );
-  const { crearControlStock, resumenBase } = await import('../api/_lib/stock.js');
-  const res = await resumenBase();
-  assert.equal(res.tiendas.find((t) => t.tienda_id === tienda.id).marcados, 2);
+  const { crearControlStock, resumenBase, productosDeTienda } = await import('../api/_lib/stock.js');
+  const ctx0 = await s.cargar();
+  const res = await resumenBase(ctx0);
+  assert.equal(res.tiendas.find((t) => t.tienda_id === tienda.id).productos, 3, 'reconoce la tienda por id o por nombre, sin importar mayúsculas');
+  assert.deepEqual(res.sin_tienda, ['Tienda Inexistente']);
+  assert.equal((await productosDeTienda(ctx0, tienda.id)).length, 3);
+  await assert.rejects(() => crearControlStock(ctx0, tienda.id, admin, 'https://x', { skus: [] }), /Elegí al menos/);
+  await assert.rejects(() => crearControlStock(ctx0, tienda.id, admin, 'https://x', { skus: ['OTRA'] }), /ya no está/);
   let n = 0;
   const rng = () => [0.2, 0.8][n++ % 2]; // el primero foto, el segundo video
-  const r = await crearControlStock(await s.cargar(), tienda.id, admin, 'https://x', { rng });
+  const r = await crearControlStock(await s.cargar(), tienda.id, admin, 'https://x', { skus: ['BEV-V3-NM', 'BUT-X1'], rng });
   assert.equal(r.productos, 2);
-  await assert.rejects(async () => crearControlStock(await s.cargar(), tienda.id, admin, 'https://x'), /en curso/);
+  assert.match(r.link, /^https:\/\/x\/conteo\//, 'link propio del control de stock');
+  await assert.rejects(async () => crearControlStock(await s.cargar(), tienda.id, admin, 'https://x', { skus: ['CUNA-Z'] }), /en curso/);
   const f = db.Formularios.find((x) => x.id === r.id);
   assert.equal(f.tipo, 'stock');
   const conteos = db.Conteos.filter((c) => c.formulario_id === f.id);
@@ -490,6 +497,7 @@ test('control de stock: se arma con lo marcado, se cuenta con foto o video y sal
   const p = await s.abrir(f.token);
   assert.equal(p.tomas.length, 2);
   assert.equal(p.tomas[0].nombre, 'Cochecito Beverly V3 Negro melange');
+  assert.equal(p.tipo, 'stock');
   assert.match(p.tomas[0].instruccion, /una foto del cartel del sector Cochecitos/);
   assert.equal(p.minutos, 30);
   await s.identificar({ token: f.token, dni: '30111222', selfie: selfieB64 });

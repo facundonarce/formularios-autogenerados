@@ -110,7 +110,9 @@ export const SHEET_SCHEMA = {
   Evidencias: ['id', 'formulario_id', 'toma', 'archivo_id', 'url', 'segundos', 'codigo_ok', 'creado_at', 'evaluado_at', 'error'],
   Respuestas: ['id', 'formulario_id', 'tienda_id', 'fecha', 'pregunta', 'respuesta', 'confianza', 'motivo', 'segundo', 'revision', 'respuesta_final', 'revisado_por', 'revisado_at', 'captura'],
   // Control de stock: la base (qué hay en sistema y qué contar) y un conteo por producto pedido.
-  Stock: ['tienda_id', 'sku', 'producto', 'color', 'categoria', 'stock_sistema', 'contar', 'actualizado_at'],
+  // Base de stock: una fila por producto y tienda. "tienda" puede ser el id o el nombre; "categoria" es opcional
+  // (si está, la tablet pide el cartel de ese sector).
+  Stock: ['sku', 'nombre', 'tienda', 'stock', 'categoria'],
   Conteos: ['id', 'formulario_id', 'tienda_id', 'sku', 'producto', 'color', 'categoria', 'stock_sistema', 'modo',
     'contado', 'diferencia', 'etiqueta_coincide', 'reglas', 'motivo', 'confianza', 'segundo', 'captura', 'evaluado_at'],
   Usuarios: ['email', 'nombre', 'rol'],

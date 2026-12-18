@@ -65,6 +65,7 @@ createRoot(document.getElementById('root')).render(
       <AuthProvider>
         <Routes>
           <Route path="/f/:token" element={<Tablet />} />
+          <Route path="/conteo/:token" element={<Tablet stock />} />
           <Route path="/t/:clave" element={<Espera />} />
           <Route path="/*" element={<Panel />} />
         </Routes>

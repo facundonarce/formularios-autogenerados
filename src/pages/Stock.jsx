@@ -1,11 +1,11 @@
-// Control de stock: formulario aparte de la auditoría. Se arma por tienda con los productos marcados
-// en la base de stock, se manda el link a mano y la IA cuenta cada producto (foto o video, al azar).
+// Control de stock: formulario aparte de la auditoría. Por ahora los productos a contar se eligen a mano
+// de la base de stock; se manda el link a mano y la IA cuenta cada producto (foto o video, al azar).
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Boxes, Link2, Download, Send, Image as ImageIcon, RefreshCw, Camera, Video } from 'lucide-react';
 import { useDatos } from '../lib/datos.jsx';
 import { api } from '../lib/api.js';
-import { Card, CardTitle, Tabla, Boton, Badge, Guion, Drawer, LinkCopiable, Aviso, Spinner } from '../components/ui.jsx';
-import { fechaHora, hace, TONO_ESTADO, nombreEstado } from '../lib/format.js';
+import { Card, CardTitle, Tabla, Boton, Badge, Guion, Drawer, LinkCopiable, Aviso, Spinner, Modal } from '../components/ui.jsx';
+import { fechaHora, TONO_ESTADO, nombreEstado } from '../lib/format.js';
 import { REGLAS_STOCK } from '../../shared/stock.js';
 
 export default function Stock() {
@@ -15,6 +15,7 @@ export default function Stock() {
   const [generando, setGenerando] = useState(null);
   const [generado, setGenerado] = useState(null);
   const [sel, setSel] = useState(null);
+  const [eligiendo, setEligiendo] = useState(null); // tienda a la que se le eligen productos
   const puede = ['admin', 'responsable'].includes(data.usuario?.rol);
 
   const cargarBase = useCallback(async () => {
@@ -23,11 +24,12 @@ export default function Stock() {
   }, []);
   useEffect(() => { cargarBase(); }, [cargarBase]);
 
-  async function generar(tiendaId) {
+  async function generar(tiendaId, skus) {
     setGenerando(tiendaId);
     setGenerado(null);
+    setEligiendo(null);
     try {
-      const r = await api.accion({ accion: 'control_stock', tienda: tiendaId });
+      const r = await api.accion({ accion: 'control_stock', tienda: tiendaId, skus });
       setGenerado({ ...r, tienda_id: tiendaId });
       await recargar();
     } catch (e) {
@@ -41,17 +43,16 @@ export default function Stock() {
   const filasBase = useMemo(() => (base?.tiendas || [])
     .map((t) => ({ ...t, tienda: d.tiendaPorId[t.tienda_id] }))
     .filter((t) => t.tienda)
-    .sort((a, b) => b.marcados - a.marcados || a.tienda.nombre.localeCompare(b.tienda.nombre)), [base, d]);
+    .sort((a, b) => a.tienda.nombre.localeCompare(b.tienda.nombre)), [base, d]);
 
   const columnasBase = [
     { key: 'tienda', titulo: 'Tienda', valor: (t) => t.tienda.nombre, render: (t) => <div><div className="font-semibold text-tx">{t.tienda.nombre}</div><div className="text-[10px] text-muted">{t.tienda.pais}</div></div> },
     { key: 'productos', titulo: 'Productos en la base', num: true },
-    { key: 'marcados', titulo: 'Marcados para contar', num: true, render: (t) => t.marcados ? <b className="text-marca">{t.marcados}</b> : <Guion /> },
-    { key: 'actualizado_at', titulo: 'Actualizado', render: (t) => (t.actualizado_at ? hace(t.actualizado_at) : <Guion />) },
+    { key: 'unidades', titulo: 'Unidades en sistema', num: true },
     {
       key: 'accion', titulo: '', render: (t) => (enCurso.has(t.tienda_id)
         ? <Badge tono="marca">En curso</Badge>
-        : <Boton icon={Link2} variante="primario" disabled={!puede || !t.marcados} cargando={generando === t.tienda_id} onClick={(e) => { e.stopPropagation(); generar(t.tienda_id); }}>Generar link</Boton>),
+        : <Boton icon={Link2} variante="primario" disabled={!puede} cargando={generando === t.tienda_id} onClick={(e) => { e.stopPropagation(); setEligiendo(t.tienda); }}>Elegir productos</Boton>),
     },
   ];
 
@@ -68,18 +69,19 @@ export default function Stock() {
     <div className="space-y-4">
       <Card>
         <CardTitle icon={Boxes} extra={<Boton icon={RefreshCw} onClick={cargarBase}>Actualizar base</Boton>}>Productos para contar</CardTitle>
-        <p className="text-xs text-tx2 mb-3">Sale de la base de stock: cada tienda cuenta los productos marcados (hasta {data.config.max_productos_stock || 8} por control). Cada producto se pide como foto o como video, al azar, y la tablet no muestra cuántos hay en sistema.</p>
+        <p className="text-xs text-tx2 mb-3">Sale de la pestaña <b>Stock</b> de la planilla (SKU, nombre, tienda y stock). Por ahora elegís a mano qué productos contar (hasta {data.config.max_productos_stock || 8} por control). Cada producto se pide como foto o como video, al azar, y la tablet no muestra cuántos hay en sistema. El link es distinto al de la auditoría (<code>/conteo/…</code>) y la tablet se ve en otro color.</p>
+        {base?.sin_tienda?.length > 0 && <div className="mb-3"><Aviso>Hay filas de la base con una tienda que no se reconoce: {base.sin_tienda.join(', ')}. Usá el nombre o el id de la tienda como figura en Tiendas.</Aviso></div>}
         {generado && (generado.error
           ? <div className="mb-3"><Aviso tono="mal">{generado.error}</Aviso></div>
           : (
             <div className="mb-3 rounded-xl border border-ok/30 bg-ok-bg p-3 space-y-2">
-              <div className="text-sm text-tx"><b>{d.tiendaPorId[generado.tienda_id]?.nombre}:</b> control listo con {generado.productos} productos{generado.quedaron_afuera ? ` (quedaron ${generado.quedaron_afuera} para el próximo)` : ''}. Copiá el link y mandalo a la tienda.</div>
+              <div className="text-sm text-tx"><b>{d.tiendaPorId[generado.tienda_id]?.nombre}:</b> control listo con {generado.productos} productos. Copiá el link y mandalo a la tienda.</div>
               <LinkCopiable url={generado.link} />
             </div>
           ))}
         {errorBase ? <Aviso tono="mal">No se pudo leer la base de stock: {errorBase}</Aviso>
           : !base ? <Spinner texto="Leyendo la base de stock…" />
-            : <Tabla columnas={columnasBase} filas={filasBase} densa vacio="La base de stock está vacía." />}
+            : <Tabla columnas={columnasBase} filas={filasBase} densa vacio="La base de stock está vacía: cargá la pestaña Stock de la planilla." />}
       </Card>
 
       <Card>
@@ -87,8 +89,48 @@ export default function Stock() {
         <Tabla columnas={columnasControles} filas={controles} onFila={setSel} vacio="Todavía no se mandó ningún control de stock." />
       </Card>
 
+      {eligiendo && <ElegirProductos tienda={eligiendo} max={Number(data.config.max_productos_stock) || 8} onCerrar={() => setEligiendo(null)} onListo={(skus) => generar(eligiendo.id, skus)} />}
       {sel && <DetalleControl control={d.controlesStock.find((c) => c.id === sel.id)} puede={puede} onCerrar={() => setSel(null)} />}
     </div>
+  );
+}
+
+// Elegir a mano qué productos de la tienda contar (hasta max).
+function ElegirProductos({ tienda, max, onCerrar, onListo }) {
+  const [productos, setProductos] = useState(null);
+  const [falla, setFalla] = useState(null);
+  const [buscar, setBuscar] = useState('');
+  const [elegidos, setElegidos] = useState([]);
+  useEffect(() => {
+    api.accion({ accion: 'stock_productos', tienda: tienda.id }).then((r) => setProductos(r.productos)).catch((e) => setFalla(e.message));
+  }, [tienda.id]);
+  const q = buscar.trim().toLowerCase();
+  const visibles = (productos || []).filter((p) => !q || `${p.sku} ${p.nombre} ${p.categoria}`.toLowerCase().includes(q));
+  const alternar = (sku) => setElegidos((xs) => (xs.includes(sku) ? xs.filter((x) => x !== sku) : xs.length >= max ? xs : [...xs, sku]));
+  return (
+    <Modal abierto onCerrar={onCerrar} titulo={`Qué contar en ${tienda.nombre}`}>
+      {falla ? <Aviso tono="mal">{falla}</Aviso> : !productos ? <Spinner texto="Leyendo los productos…" /> : (
+        <div className="space-y-3">
+          <input value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar por SKU o nombre"
+            className="w-full rounded-xl border border-borde px-3 py-2 text-sm focus:outline-none focus:border-marca" />
+          <div className="text-xs text-tx2">{elegidos.length} de {max} elegidos{elegidos.length >= max ? ' (máximo)' : ''}</div>
+          <div className="max-h-[50vh] overflow-y-auto divide-y divide-borde border border-borde rounded-xl">
+            {visibles.length === 0 && <div className="p-3 text-xs text-muted">No hay productos{q ? ' con esa búsqueda' : ' de esta tienda en la base'}.</div>}
+            {visibles.map((p) => (
+              <label key={p.sku} className={`flex items-center gap-3 px-3 py-2 text-sm cursor-pointer ${elegidos.includes(p.sku) ? 'bg-marca-bg' : ''}`}>
+                <input type="checkbox" checked={elegidos.includes(p.sku)} disabled={!elegidos.includes(p.sku) && elegidos.length >= max} onChange={() => alternar(p.sku)} />
+                <span className="flex-1"><span className="font-semibold text-tx">{p.nombre}</span><span className="block text-[11px] text-muted">{p.sku}{p.categoria ? ` · ${p.categoria}` : ''}</span></span>
+                <span className="text-xs text-tx2 tabular-nums">{p.stock} en sistema</span>
+              </label>
+            ))}
+          </div>
+          <div className="flex justify-end gap-2">
+            <Boton onClick={onCerrar}>Cancelar</Boton>
+            <Boton variante="primario" icon={Link2} disabled={!elegidos.length} onClick={() => onListo(elegidos)}>Generar link ({elegidos.length})</Boton>
+          </div>
+        </div>
+      )}
+    </Modal>
   );
 }
 
