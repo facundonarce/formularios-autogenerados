@@ -108,7 +108,12 @@ export function parseJson(v, fallback) {
 /** Config como objeto, con los valores por defecto para lo que falte. */
 export function configDesde(filas, defaults) {
   const c = { ...defaults };
-  for (const f of filas || []) if (f.clave) c[f.clave] = f.valor;
+  for (const f of filas || []) {
+    if (!f.clave) continue;
+    // Los valores numéricos pueden venir con coma decimal (planilla en español: "0,25").
+    const numerico = typeof defaults[f.clave] === 'number';
+    c[f.clave] = numerico && /^\s*-?\d+,\d+\s*$/.test(String(f.valor)) ? Number(String(f.valor).replace(',', '.')) : f.valor;
+  }
   return c;
 }
 

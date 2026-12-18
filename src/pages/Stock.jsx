@@ -96,7 +96,7 @@ export default function Stock() {
 }
 
 // Elegir a mano qué productos de la tienda contar (hasta max).
-function ElegirProductos({ tienda, max, onCerrar, onListo }) {
+export function ElegirProductos({ tienda, max, onCerrar, onListo }) {
   const [productos, setProductos] = useState(null);
   const [falla, setFalla] = useState(null);
   const [buscar, setBuscar] = useState('');

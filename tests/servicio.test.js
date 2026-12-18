@@ -521,3 +521,4 @@ test('control de stock: se arma con lo marcado, se cuenta con foto o video y sal
   const ds = s.dataset(await s.cargar());
   assert.equal(ds.conteos.filter((c) => c.formulario_id === f.id).length, 2);
 });
+
