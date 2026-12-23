@@ -44,6 +44,18 @@ scripts/
 tests/                 node --test (lógica + servicio con Sheet en memoria)
 ```
 
+## Control de stock
+
+Formulario aparte de la auditoría (link `/conteo/<token>`), sin puntaje. Se genera desde Programación o Control de stock:
+se cargan hasta 3 SKUs con su cantidad esperada (`max_productos_stock`) y se eligen los sectores a mostrar. La tienda graba en video:
+
+1. **Sectores por tipo de producto:** cartel y grupo de productos juntos; la IA dice si el cartel está arriba, abajo, a la izquierda o a la derecha.
+2. **Sectores por estado:** cartel y lo que hay en cada uno.
+3. **Conteo, uno por SKU:** todas las unidades juntas y después la etiqueta de cada una.
+
+La cantidad esperada no va a la tablet ni al prompt de la IA. El resultado es OK, alerta (falta, sobra u otra etiqueta) o para revisar.
+Cada parte es una fila de la pestaña Conteos. Reglas en `shared/stock.js`, servicio en `api/_lib/stock.js`.
+
 ## Cómo funciona
 
 1. **Programación** (`/api/cron`, cada 5 min): cada lunes sortea para cada tienda un día hábil y un minuto dentro

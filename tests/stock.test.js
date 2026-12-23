@@ -1,0 +1,47 @@
+// Control de stock: prompts, respuesta de la IA y alertas (sin red: se simula la respuesta de Gemini).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { armarPromptStock, armarPromptSectores, contarStock, evaluarSectores } from '../api/_lib/gemini.js';
+import { REGLAS_STOCK, resultadoConteo, resultadoSector } from '../shared/stock.js';
+
+const tienda = { nombre: 'Tienda Recoleta' };
+const archivos = [{ bytes: new Uint8Array([1]), mime: 'video/webm' }];
+
+async function conRespuesta(json, fn) {
+  const original = globalThis.fetch;
+  process.env.GEMINI_API_KEY = 'x';
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: JSON.stringify(json) }] } }] }) });
+  try { return await fn(); } finally { globalThis.fetch = original; delete process.env.GEMINI_API_KEY; }
+}
+
+test('el prompt del conteo no dice cuántas unidades se esperan', () => {
+  const p = armarPromptStock({ conteo: { sku: 'BEV-V3', producto: 'Beverly', stock_sistema: 7351 }, tienda, reglas: REGLAS_STOCK });
+  assert.ok(p.includes('BEV-V3') && !p.includes('7351'));
+});
+
+test('la posición del cartel se pide solo en los sectores por tipo de producto', () => {
+  assert.match(armarPromptSectores({ clase: 'sectores_producto', sectores: ['Cunas'], tienda }), /"Arriba", "Abajo", "Izquierda" o "Derecha"/);
+  assert.doesNotMatch(armarPromptSectores({ clase: 'sectores_estado', sectores: ['Outlet'], tienda }), /"posicion"/);
+});
+
+test('sin un número de la IA el conteo falla (se reintenta), no cuenta 0', async () => {
+  await assert.rejects(() => conRespuesta({}, () => contarStock({ archivos, conteo: { sku: 'A' }, tienda, reglas: REGLAS_STOCK })), /sin conteo/);
+});
+
+test('sectores: uno por pedido, y sin cartel no hay posición', async () => {
+  const r = await conRespuesta({ sectores: [{ sector: 'Cunas', cartel: 'No', posicion: 'Arriba', corresponde: 'Si' }] },
+    () => evaluarSectores({ archivos, clase: 'sectores_producto', sectores: ['Butacas', 'Cunas'], tienda }));
+  assert.deepEqual(r.map((s) => [s.sector, s.cartel, s.posicion]), [['Butacas', 'No se puede relevar', 'Sin definir'], ['Cunas', 'No', 'Sin definir']]);
+  assert.equal(resultadoSector(r[0]).texto, 'Revisar');
+  assert.equal(resultadoSector(r[1]).texto, 'Sin cartel');
+});
+
+test('alertas del conteo', () => {
+  const c = { contado: '4', diferencia: '0', etiqueta_coincide: 'SI', confianza: '90', detalle: { etiquetas_leidas: 4 } };
+  assert.equal(resultadoConteo(c).texto, 'OK');
+  assert.equal(resultadoConteo({ ...c, diferencia: '-2' }).texto, 'Faltan 2');
+  assert.equal(resultadoConteo({ ...c, diferencia: '1' }).texto, 'Sobran 1');
+  assert.equal(resultadoConteo({ ...c, etiqueta_coincide: 'NO' }).tono, 'mal');
+  assert.equal(resultadoConteo({ ...c, detalle: { etiquetas_leidas: 3 } }).texto, 'Revisar');
+  assert.equal(resultadoConteo({ ...c, confianza: '60' }).texto, 'Revisar');
+});

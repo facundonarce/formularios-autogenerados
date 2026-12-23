@@ -1,10 +1,11 @@
 // Imágenes para el panel (cualquier usuario del panel):
 //   GET /api/captura?respuesta=<id>   → JPG de la captura de una incidencia (la genera si falta; la primera vez tarda)
 //   GET /api/captura?selfie=<formId>  → selfie de quien completó el formulario
-//   GET /api/captura?conteo=<id>      → foto o captura del producto contado en un control de stock
+//   GET /api/captura?conteo=<id>[&sector=<n>] → captura de una parte de un control de stock (sector: número de orden en la lista, desde 0)
 import { manejar, error } from './_lib/http.js';
 import { usuarioDesde } from './_lib/auth.js';
 import { cargar, capturaDeRespuesta } from './_lib/servicio.js';
+import { parseJson } from './_lib/sheets.js';
 import { descargar } from './_lib/drive.js';
 
 export default manejar(async (req, res) => {
@@ -18,8 +19,9 @@ export default manejar(async (req, res) => {
     jpg = (await descargar(f.selfie_id)).bytes;
   } else if (req.query.conteo) {
     const c = ctx.conteos.find((x) => x.id === String(req.query.conteo));
-    if (!c?.captura) throw error(404, 'Este producto no tiene foto');
-    const a = await descargar(c.captura);
+    const id = req.query.sector != null ? parseJson(c?.detalle, {}).sectores?.[Number(req.query.sector)]?.captura : c?.captura;
+    if (!id) throw error(404, 'Esta parte no tiene captura');
+    const a = await descargar(id);
     res.setHeader('Content-Type', a.mime || 'image/jpeg');
     res.setHeader('Cache-Control', 'private, max-age=86400');
     return res.status(200).send(Buffer.from(a.bytes));

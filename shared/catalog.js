@@ -73,7 +73,7 @@ export const CONFIG_DEFAULT = {
   envio_automatico: 'NO',                   // SI: la tarea programada programa los formularios semanales y mensuales
   tomas_por_formulario: 4,
   ventana_stock_min: 30, // minutos para completar un control de stock (desde la selfie)
-  max_productos_stock: 8, // productos por control de stock
+  max_productos_stock: 3, // productos por control de stock
   formularios_semanales: 1,
   dias_habiles: '1,2,3,4,5,6',              // 1 = lunes ... 7 = domingo
   max_reenvios: 2,
@@ -109,12 +109,11 @@ export const SHEET_SCHEMA = {
     'dni', 'selfie_id', 'iniciado_at', 'reporte_at', 'tomas_faltantes', 'motivo_envio', 'sectores', 'sectores_stock'],
   Evidencias: ['id', 'formulario_id', 'toma', 'archivo_id', 'url', 'segundos', 'codigo_ok', 'creado_at', 'evaluado_at', 'error'],
   Respuestas: ['id', 'formulario_id', 'tienda_id', 'fecha', 'pregunta', 'respuesta', 'confianza', 'motivo', 'segundo', 'revision', 'respuesta_final', 'revisado_por', 'revisado_at', 'captura'],
-  // Control de stock: la base (qué hay en sistema y qué contar) y un conteo por producto pedido.
-  // Base de stock: una fila por producto y tienda. "tienda" puede ser el id o el nombre; "categoria" es opcional
-  // (si está, la tablet pide el cartel de ese sector).
+  // Base de stock (todavía sin uso): los SKUs a contar y su cantidad se cargan en el panel al generar el control.
   Stock: ['sku', 'nombre', 'tienda', 'stock', 'categoria'],
+  // Una fila por parte del control de stock (ver "clase" en shared/stock.js). "stock_sistema" es la cantidad esperada.
   Conteos: ['id', 'formulario_id', 'tienda_id', 'sku', 'producto', 'color', 'categoria', 'stock_sistema', 'modo',
-    'contado', 'diferencia', 'etiqueta_coincide', 'reglas', 'motivo', 'confianza', 'segundo', 'captura', 'evaluado_at'],
+    'contado', 'diferencia', 'etiqueta_coincide', 'reglas', 'motivo', 'confianza', 'segundo', 'captura', 'evaluado_at', 'clase', 'detalle'],
   Usuarios: ['email', 'nombre', 'rol'],
   Config: ['clave', 'valor'],
 };

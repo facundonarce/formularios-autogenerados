@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
-import { CalendarClock, Settings2, Send, Boxes } from 'lucide-react';
+import { CalendarClock, Settings2, Send } from 'lucide-react';
 import { useDatos } from '../lib/datos.jsx';
 import { Card, CardTitle, Tabla, Selector, Boton, Badge, Aviso, LinkCopiable } from '../components/ui.jsx';
 import { fecha, fechaHora, TONO_ESTADO, nombreEstado } from '../lib/format.js';
-import { ElegirProductos } from './Stock.jsx';
+import GenerarControl from '../components/GenerarControl.jsx';
 
 function Parametro({ k, v, nota }) {
   return (
@@ -20,19 +20,6 @@ export default function Programacion() {
   const [tienda, setTienda] = useState(data.tiendas[0]?.id);
   const [ocupado, setOcupado] = useState(false);
   const [msg, setMsg] = useState(null);
-  const [tiendaStock, setTiendaStock] = useState(data.tiendas[0]?.id);
-  const [eligiendo, setEligiendo] = useState(false);
-  const [ocupadoStock, setOcupadoStock] = useState(false);
-  const [msgStock, setMsgStock] = useState(null);
-
-  async function conteo(skus) {
-    setEligiendo(false);
-    setOcupadoStock(true);
-    try {
-      const r = await accion({ accion: 'control_stock', tienda: tiendaStock, skus });
-      setMsgStock({ tono: 'ok', texto: `Control de stock listo con ${r.productos} productos. Aparece en la tablet de la tienda (pantalla de espera) o abrilo con este link:`, link: r.link });
-    } catch (e) { setMsgStock({ tono: 'mal', texto: e.message }); } finally { setOcupadoStock(false); }
-  }
 
   const proximos = useMemo(() => d.formularios
     .filter((f) => ['programado', 'enviado', 'abierto'].includes(f.estado))
@@ -86,19 +73,7 @@ export default function Programacion() {
             </div>
           </Card>
         )}
-        {['admin', 'responsable'].includes(data.usuario?.rol) && (
-          <Card>
-            <CardTitle icon={Boxes}>Generar control de stock</CardTitle>
-            <div className="space-y-2">
-              <Selector value={tiendaStock} onChange={(v) => { setTiendaStock(v); setMsgStock(null); }} opciones={data.tiendas.map((t) => ({ value: t.id, label: t.nombre }))} />
-              <Boton variante="primario" icon={Boxes} cargando={ocupadoStock} onClick={() => setEligiendo(true)} className="w-full">Elegir productos y generar link</Boton>
-              <p className="text-[11px] text-muted">Link aparte de la auditoría (<code>/conteo/…</code>). Los productos salen de la pestaña Stock de la planilla.</p>
-              {msgStock && <Aviso tono={msgStock.tono}>{msgStock.texto}</Aviso>}
-              {msgStock?.link && <LinkCopiable url={msgStock.link} />}
-            </div>
-          </Card>
-        )}
-        {eligiendo && <ElegirProductos tienda={data.tiendas.find((t) => t.id === tiendaStock)} max={Number(c.max_productos_stock) || 8} onCerrar={() => setEligiendo(false)} onListo={conteo} />}
+        <GenerarControl />
       </div>
     </div>
   );

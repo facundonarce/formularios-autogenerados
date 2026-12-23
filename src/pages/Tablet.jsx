@@ -4,6 +4,7 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useSta
 import { useParams } from 'react-router-dom';
 import { Camera, Circle, Square, Send, CheckCircle2, AlertTriangle, Timer, UserRound, Loader2, Plus, Trash2, Video, X, RotateCcw, ArrowRight, ListChecks } from 'lucide-react';
 import { api } from '../lib/api.js';
+import { claseDe } from '../../shared/stock.js';
 
 function elegirMime() {
   const opciones = ['video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4;codecs=avc1,mp4a', 'video/mp4'];
@@ -275,117 +276,6 @@ const Grabadora = forwardRef(function Grabadora({ onListo, simulada, maxSeg = 12
   );
 });
 
-/* ---------------- Fotos (control de stock) ---------------- */
-
-// Cámara trasera en vivo para sacar fotos (no se pueden subir de la galería). Se envían todas juntas.
-const MAX_FOTOS = 6;
-const Fotografa = forwardRef(function Fotografa({ onListo, simulada }, ref) {
-  const video = useRef(null);
-  const stream = useRef(null);
-  const [estado, setEstado] = useState('preparando'); // preparando | lista | sin_camara
-  const [fotos, setFotos] = useState([]); // [{ blob, url, mime }]
-  const [viendo, setViendo] = useState(null);
-  const [aspecto, setAspecto] = useState(null);
-  const fotosRef = useRef(fotos);
-  fotosRef.current = fotos;
-
-  useImperativeHandle(ref, () => ({ entregar: async () => fotosRef.current }));
-
-  const abrirCamara = useCallback(async () => {
-    try {
-      stream.current = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
-      if (video.current) { video.current.srcObject = stream.current; await video.current.play().catch(() => {}); }
-      setEstado('lista');
-    } catch {
-      setEstado(simulada ? 'lista' : 'sin_camara');
-    }
-  }, [simulada]);
-
-  useEffect(() => {
-    abrirCamara();
-    return () => {
-      stream.current?.getTracks().forEach((t) => t.stop());
-      fotosRef.current.forEach((f) => URL.revokeObjectURL(f.url));
-    };
-  }, [abrirCamara]);
-
-  useEffect(() => {
-    const v = video.current;
-    if (!v) return;
-    const medir = () => v.videoWidth && v.videoHeight && setAspecto(v.videoWidth / v.videoHeight);
-    v.addEventListener('loadedmetadata', medir);
-    v.addEventListener('resize', medir);
-    return () => { v.removeEventListener('loadedmetadata', medir); v.removeEventListener('resize', medir); };
-  }, []);
-
-  function sacar() {
-    const v = video.current;
-    const w = v?.videoWidth || 1280;
-    const h = v?.videoHeight || 720;
-    const escala = Math.min(1, 1920 / Math.max(w, h));
-    const lienzo = document.createElement('canvas');
-    lienzo.width = Math.round(w * escala);
-    lienzo.height = Math.round(h * escala);
-    const c = lienzo.getContext('2d');
-    if (v?.videoWidth) c.drawImage(v, 0, 0, lienzo.width, lienzo.height);
-    else { c.fillStyle = '#4A4F57'; c.fillRect(0, 0, lienzo.width, lienzo.height); c.fillStyle = '#FFFFFF'; c.font = '48px sans-serif'; c.fillText(`Foto ${fotosRef.current.length + 1} (demo)`, 60, 120); }
-    lienzo.toBlob((blob) => {
-      if (!blob) return;
-      setFotos((fs) => [...fs, { blob, url: URL.createObjectURL(blob), mime: 'image/jpeg', segundos: 0 }]);
-      setViendo(null);
-    }, 'image/jpeg', 0.9);
-  }
-
-  function borrar(i) {
-    setFotos((fs) => { URL.revokeObjectURL(fs[i].url); return fs.filter((_, j) => j !== i); });
-    setViendo(null);
-  }
-
-  if (estado === 'sin_camara') {
-    return (
-      <div className="rounded-2xl border border-mal/30 bg-mal-bg p-5 text-sm text-tx">
-        <AlertTriangle className="w-5 h-5 text-mal mb-2" />
-        No se pudo usar la cámara. Revisá que la tablet le haya dado permiso de cámara al navegador y volvé a intentar.
-        <div className="mt-3"><BotonGrande variante="secundario" icon={Camera} onClick={abrirCamara}>Reintentar</BotonGrande></div>
-      </div>
-    );
-  }
-
-  const foto = viendo != null ? fotos[viendo] : null;
-  const lleno = fotos.length >= MAX_FOTOS;
-  return (
-    <div className="space-y-3">
-      <div className="relative mx-auto w-full rounded-2xl overflow-hidden bg-tx flex items-center justify-center" style={estiloCaja(aspecto)}>
-        <video ref={video} playsInline muted className={`w-full h-full object-contain ${foto ? 'hidden' : ''}`} />
-        {foto && <img src={foto.url} alt={`Foto ${viendo + 1}`} className="w-full h-full object-contain" />}
-        {foto && <div className="absolute top-3 left-3 bg-tx/70 text-white rounded-lg px-2.5 py-1 text-xs font-bold">Foto {viendo + 1}</div>}
-        {simulada && !stream.current && !foto && <div className="absolute inset-0 flex flex-col items-center justify-center text-white/70 text-sm gap-2"><Camera className="w-8 h-8" />Cámara simulada (demo)</div>}
-        {estado === 'preparando' && <div className="absolute inset-0 flex items-center justify-center"><Loader2 className="w-8 h-8 text-white girar" /></div>}
-      </div>
-      {fotos.length > 0 && (
-        <div className="flex flex-wrap gap-2">
-          {fotos.map((f, i) => (
-            <span key={f.url} className={`inline-flex items-center rounded-xl border overflow-hidden ${viendo === i ? 'border-marca' : 'border-borde'}`}>
-              <button className="flex items-center gap-1.5 pr-2 text-sm font-semibold text-tx" onClick={() => setViendo(viendo === i ? null : i)}>
-                <img src={f.url} alt="" className="w-12 h-9 object-cover" />Foto {i + 1}
-              </button>
-              <button className="px-2 py-1.5 text-muted hover:text-mal" aria-label={`Borrar foto ${i + 1}`} onClick={() => borrar(i)}><X className="w-4 h-4" /></button>
-            </span>
-          ))}
-        </div>
-      )}
-      {foto
-        ? <BotonGrande variante="secundario" icon={Camera} onClick={() => setViendo(null)}>Volver a la cámara</BotonGrande>
-        : (
-          <BotonGrande variante={fotos.length ? 'secundario' : 'primario'} icon={fotos.length ? Plus : Camera} disabled={estado !== 'lista' || lleno} onClick={sacar}>
-            {lleno ? `Máximo ${MAX_FOTOS} fotos` : fotos.length ? 'Sacar otra foto' : 'Sacar foto'}
-          </BotonGrande>
-        )}
-      {fotos.length > 0 && <BotonGrande icon={Send} onClick={() => onListo(fotos)}>Enviar ({fotos.length} {fotos.length === 1 ? 'foto' : 'fotos'})</BotonGrande>}
-    </div>
-  );
-});
-
 /* ---------------- Identificación: DNI y selfie ---------------- */
 
 function PasoDni({ form, valor, onListo }) {
@@ -409,7 +299,7 @@ function PasoDni({ form, valor, onListo }) {
       </div>
       <div className="bg-sec rounded-2xl p-4 text-sm text-tx2 space-y-1.5">
         {form.tipo === 'stock'
-          ? <p>Después te vamos a pedir una <b>selfie</b>. Cuando la confirmes empiezan a correr los <b>{form.minutos || 30} minutos</b> para contar los {form.tomas.length} productos.</p>
+          ? <p>Después te vamos a pedir una <b>selfie</b>. Cuando la confirmes empiezan a correr los <b>{form.minutos || 30} minutos</b> para completar las {form.tomas.length} partes del control.</p>
           : <p>Después te vamos a pedir una <b>selfie</b>. Cuando la confirmes empiezan a correr los <b>{form.minutos || 15} minutos</b> para grabar las {form.tomas.length} tomas{form.tomas.length > 1 ? <> (al llegar a la última, el total pasa a <b>{form.minutos_ultima || 20} minutos</b>)</> : null}.</p>}
       </div>
       <BotonGrande icon={ArrowRight} disabled={!valido} onClick={() => onListo(limpio)}>Siguiente</BotonGrande>
@@ -617,7 +507,7 @@ export default function Tablet({ stock: porRuta = false }) {
           {paso === 'fin' ? <CheckCircle2 className="w-12 h-12 text-ok mx-auto mb-3" /> : <AlertTriangle className="w-12 h-12 text-medio mx-auto mb-3" />}
           <div className="text-xl font-bold text-tx">{paso === 'fin' ? '¡Listo, gracias!' : 'Formulario cancelado'}</div>
           <p className="text-sm text-tx2 mt-2">{paso === 'fin'
-            ? (esStock ? 'Los conteos se enviaron. Ya podés seguir con tu trabajo.' : 'Las tomas se enviaron. Ya podés seguir con tu trabajo.')
+            ? (esStock ? 'Los videos se enviaron. Ya podés seguir con tu trabajo.' : 'Las tomas se enviaron. Ya podés seguir con tu trabajo.')
             : 'Auditoría va a decidir si te envía un formulario nuevo. Va a aparecer en esta tablet.'}</p>
           {demo && <a href="#/" className="inline-block mt-4 text-sm text-marca font-semibold">Volver al panel</a>}
         </div>
@@ -646,7 +536,7 @@ export default function Tablet({ stock: porRuta = false }) {
             {form.tomas.map((t, i) => <div key={t.id} className={`h-1.5 flex-1 rounded-full ${i < indice ? 'bg-ok' : i === indice ? 'bg-marca' : 'bg-borde'}`} />)}
           </div>
           <div className="bg-white rounded-2xl border border-borde p-5">
-            <div className="text-xs text-muted font-bold uppercase">{esStock ? `Producto ${indice + 1} de ${form.tomas.length} · ${toma.modo === 'foto' ? 'con fotos' : 'con video'}` : `Toma ${indice + 1} de ${form.tomas.length}`}</div>
+            <div className="text-xs text-muted font-bold uppercase">{esStock ? `Parte ${indice + 1} de ${form.tomas.length} · ${claseDe(toma)}` : `Toma ${indice + 1} de ${form.tomas.length}`}</div>
             <div className="text-lg font-bold text-tx mt-0.5">{toma.nombre}</div>
             <p className="text-sm text-tx2 mt-1.5">{toma.instruccion}</p>
             {toma.mostrar?.length > 0 ? (
@@ -655,14 +545,14 @@ export default function Tablet({ stock: porRuta = false }) {
                 <ol className="space-y-1.5">
                   {toma.mostrar.map((m, i) => <li key={m} className="text-sm text-tx bg-white rounded-lg px-3 py-2 flex gap-2"><b className="text-marca">{i + 1}.</b><span>{m}</span></li>)}
                 </ol>
-                <p className="text-[11px] text-tx2 mt-2">{toma.modo === 'foto' ? 'Lo que no se vea en las fotos cuenta como no cumplido.' : 'Lo que no se vea en el video cuenta como no cumplido.'}</p>
+                <p className="text-[11px] text-tx2 mt-2">Lo que no se vea en el video cuenta como no cumplido.</p>
               </div>
             ) : toma.id === 'T3' && form.productos?.length > 0 && (
               <ol className="mt-3 space-y-1.5">
                 {form.productos.map((p, i) => <li key={p} className="text-sm text-tx bg-sec rounded-xl px-3 py-2"><b className="text-marca mr-1.5">{i + 1}.</b>{p}</li>)}
               </ol>
             )}
-            {toma.modo !== 'foto' && <p className="text-[11px] text-muted mt-3">Podés grabar uno o varios videos de hasta {(form.max_video_seg || 120) >= 60 ? `${Math.round((form.max_video_seg || 120) / 6) / 10} min` : `${form.max_video_seg} s`}.</p>}
+            <p className="text-[11px] text-muted mt-3">Podés grabar uno o varios videos de hasta {(form.max_video_seg || 120) >= 60 ? `${Math.round((form.max_video_seg || 120) / 6) / 10} min` : `${form.max_video_seg} s`}.</p>
           </div>
           {aviso && <div className="rounded-xl bg-medio-bg border border-medio/30 px-3 py-2 text-sm text-tx2">{aviso}</div>}
           {paso === 'enviando'
@@ -674,9 +564,7 @@ export default function Tablet({ stock: porRuta = false }) {
                 <span className="text-[11px] text-muted">No cierres esta pantalla.</span>
               </div>
             )
-            : toma.modo === 'foto'
-              ? <Fotografa ref={grabadora} key={toma.id} onListo={enviarToma} simulada={token === 'demo'} />
-              : <Grabadora ref={grabadora} key={toma.id} maxSeg={form.max_video_seg || 120} onListo={enviarToma} simulada={token === 'demo'} />}
+            : <Grabadora ref={grabadora} key={toma.id} maxSeg={form.max_video_seg || 120} onListo={enviarToma} simulada={token === 'demo'} />}
         </div>
       )}
 

@@ -29,10 +29,11 @@ const llamadasStock = [];
 const llamadasDuraciones = [];
 mock.module('../api/_lib/gemini.js', {
   namedExports: {
-    contarStock: async ({ archivos, conteo, reglas }) => {
-      llamadasStock.push({ archivos: archivos.length, modo: conteo.modo });
-      return { contado: 3, etiqueta_coincide: true, reglas: reglas.map((r) => ({ id: r.id, cumple: r.id === 'apilamiento' ? 'No' : 'Si', motivo: 'visto' })), motivo: '3 cajas en 1 pila', confianza: 88, segundo: 2, video: 1, foto: 2 };
+    contarStock: async (args) => {
+      llamadasStock.push(args);
+      return { contado: 3, etiquetas_leidas: 3, codigos: ['BEV-V3-NM'], etiqueta_coincide: true, reglas: args.reglas.map((r) => ({ id: r.id, cumple: 'Si', motivo: 'visto' })), motivo: '3 cajas juntas', confianza: 88, segundo: 2, video: 1 };
     },
+    evaluarSectores: async ({ sectores }) => sectores.map((sector, i) => ({ sector, cartel: i ? 'No' : 'Si', posicion: i ? 'Sin definir' : 'Izquierda', corresponde: 'Si', motivo: 'visto', confianza: 90, segundo: i ? -1 : 4, video: 1 })),
     evaluarToma: async ({ videos, preguntas, duraciones }) => {
       llamadasDuraciones.push(duraciones);
       llamadasGemini.push({ videos: videos.length });
@@ -466,59 +467,54 @@ test('ajustes del 18/12: preguntas fuera, Equipo de cuerpo entero y concordancia
   assert.equal(r[0], 'La mochila exhibida más alejada de la vidriera');
 });
 
-test('control de stock: se arma con lo marcado, se cuenta con foto o video y sale el PDF', async () => {
+test('control de stock: SKUs y cantidad del panel, sectores con la posición del cartel, alerta y PDF', async () => {
   const tienda = db.Tiendas[0];
-  db.Stock.push(
-    { sku: 'BEV-V3-NM', nombre: 'Cochecito Beverly V3 Negro melange', tienda: tienda.nombre, stock: '5', categoria: 'Cochecitos' },
-    { sku: 'BUT-X1', nombre: 'Butaca X1 Gris', tienda: tienda.id, stock: '3', categoria: 'Butacas' },
-    { sku: 'CUNA-Z', nombre: 'Cuna Z Blanca', tienda: tienda.nombre.toUpperCase().replace(/^TIENDA /, ''), stock: '2', categoria: '' },
-    { sku: 'OTRA', nombre: 'Otra', tienda: db.Tiendas[1].nombre, stock: '1', categoria: '' },
-    { sku: 'X', nombre: 'Sin tienda', tienda: 'Tienda Inexistente', stock: '1', categoria: '' },
-  );
-  const { crearControlStock, resumenBase, productosDeTienda } = await import('../api/_lib/stock.js');
-  const ctx0 = await s.cargar();
-  const res = await resumenBase(ctx0);
-  assert.equal(res.tiendas.find((t) => t.tienda_id === tienda.id).productos, 3, 'reconoce la tienda por id o por nombre, sin importar mayúsculas');
-  assert.deepEqual(res.sin_tienda, ['Tienda Inexistente']);
-  assert.equal((await productosDeTienda(ctx0, tienda.id)).length, 3);
-  await assert.rejects(() => crearControlStock(ctx0, tienda.id, admin, 'https://x', { skus: [] }), /Elegí al menos/);
-  await assert.rejects(() => crearControlStock(ctx0, tienda.id, admin, 'https://x', { skus: ['OTRA'] }), /ya no está/);
-  let n = 0;
-  const rng = () => [0.2, 0.8][n++ % 2]; // el primero foto, el segundo video
-  const r = await crearControlStock(await s.cargar(), tienda.id, admin, 'https://x', { skus: ['BEV-V3-NM', 'BUT-X1'], rng });
+  const { crearControlStock } = await import('../api/_lib/stock.js');
+  const crear = async (o) => crearControlStock(await s.cargar(), tienda.id, admin, 'https://x', o);
+  const p1 = { sku: 'BEV-V3-NM', nombre: 'Cochecito Beverly V3 Negro melange', cantidad: '7351' };
+  await assert.rejects(() => crear({ productos: [] }), /al menos un SKU/);
+  await assert.rejects(() => crear({ productos: [{ ...p1, cantidad: '' }] }), /número entero/);
+  await assert.rejects(() => crear({ productos: [{ ...p1, cantidad: '2,5' }] }), /número entero/);
+  await assert.rejects(() => crear({ productos: [p1, { ...p1, sku: 'bev-v3-nm' }] }), /repetido/);
+  await assert.rejects(() => crear({ productos: ['A', 'B', 'C', 'D'].map((sku) => ({ sku, cantidad: 1 })) }), /hasta 3/);
+  await assert.rejects(() => crear({ productos: [p1], sectoresProducto: ['Inventado'] }), /no existe/);
+
+  const r = await crear({ productos: [p1, { sku: 'BUT-X1', nombre: '', cantidad: 3 }, { sku: '', nombre: '', cantidad: '' }], sectoresProducto: ['Cochecitos', 'Butacas'], sectoresEstado: ['Outlet'] });
   assert.equal(r.productos, 2);
   assert.match(r.link, /^https:\/\/x\/conteo\//, 'link propio del control de stock');
-  await assert.rejects(async () => crearControlStock(await s.cargar(), tienda.id, admin, 'https://x', { skus: ['CUNA-Z'] }), /en curso/);
+  await assert.rejects(() => crear({ productos: [p1] }), /en curso/);
   const f = db.Formularios.find((x) => x.id === r.id);
-  assert.equal(f.tipo, 'stock');
-  const conteos = db.Conteos.filter((c) => c.formulario_id === f.id);
-  assert.deepEqual(conteos.map((c) => c.modo), ['foto', 'video']);
+  const partes = db.Conteos.filter((c) => c.formulario_id === f.id);
+  assert.deepEqual(partes.map((c) => c.clase), ['sectores_producto', 'sectores_estado', 'conteo', 'conteo']);
 
   const p = await s.abrir(f.token);
-  assert.equal(p.tomas.length, 2);
-  assert.equal(p.tomas[0].nombre, 'Cochecito Beverly V3 Negro melange');
-  assert.equal(p.tipo, 'stock');
-  assert.match(p.tomas[0].instruccion, /una foto del cartel del sector Cochecitos/);
-  assert.equal(p.minutos, 30);
-  await s.identificar({ token: f.token, dni: '30111222', selfie: selfieB64 });
-  await s.registrarToma({ token: f.token, toma: conteos[0].id, archivos: [{ id: 'foto1' }, { id: 'foto2' }] });
-  await s.evaluarTomaPendiente(f.id, conteos[0].id);
-  const c0 = db.Conteos.find((c) => c.id === conteos[0].id);
-  assert.equal(Number(c0.contado), 3);
-  assert.equal(Number(c0.diferencia), -2);
-  assert.equal(c0.captura, 'foto2', 'en foto, la captura es la foto que eligió la IA');
-  assert.equal(llamadasStock.at(-1).archivos, 2);
-  assert.ok(!JSON.parse(c0.reglas).some((x) => x.id === 'frente_movido'), 'mover el frente no se evalúa en foto');
+  assert.equal(p.tomas.length, 4);
+  assert.match(p.tomas[0].mostrar[0], /^Butacas: el cartel/);
+  assert.equal(p.tomas[3].nombre, 'SKU BUT-X1', 'sin nombre se muestra el SKU');
+  const ident = await s.identificar({ token: f.token, dni: '30111222', selfie: selfieB64 });
+  assert.ok(!JSON.stringify([p, ident]).includes('7351'), 'la cantidad esperada no llega a la tablet');
+
+  for (const c of partes.slice(0, 3)) {
+    await s.registrarToma({ token: f.token, toma: c.id, archivos: [{ id: `v-${c.id}`, segundos: 30 }] });
+    assert.equal((await s.evaluarTomaPendiente(f.id, c.id)).ok, true);
+  }
+  const [porProducto, , conteo] = partes.map((x) => db.Conteos.find((c) => c.id === x.id));
+  assert.equal(porProducto.detalle.sectores[0].posicion, 'Izquierda');
+  assert.match(porProducto.detalle.sectores[0].captura, /^CAP/);
+  assert.equal(porProducto.detalle.sectores[1].captura, '', 'sin segundo no hay captura');
+  assert.equal(Number(conteo.diferencia), 3 - 7351);
 
   await s.terminar(f.token);
-  assert.equal(f.estado, 'completado');
-  assert.equal(f.tomas_faltantes, conteos[1].id);
+  assert.equal(f.tomas_faltantes, partes[3].id);
   assert.equal(f.cruce_camaras, 'NO');
   await assert.rejects(async () => s.reenviarPendientes(await s.cargar(), f.id, admin, 'https://x'), /no se reenvía/);
-  const { pdf, titulo } = await s.pdfDeFormulario(await s.cargar(), f.id);
+  const { pdf, titulo, resumen } = await s.pdfDeFormulario(await s.cargar(), f.id);
   assert.equal(titulo, `Control de stock - ${tienda.nombre}`);
   assert.ok(pdf.length > 1000);
+  assert.match(resumen, /alertas/);
+  assert.match(resumen, /Faltan 7348 · esperadas 7351, contadas 3/);
+  assert.match(resumen, /SKU BUT-X1: sin contar/);
+  assert.match(resumen, /Sectores a corregir: 1 de 3/);
   const ds = s.dataset(await s.cargar());
-  assert.equal(ds.conteos.filter((c) => c.formulario_id === f.id).length, 2);
+  assert.equal(ds.conteos.find((c) => c.id === partes[0].id).detalle.sectores.length, 2);
 });
-

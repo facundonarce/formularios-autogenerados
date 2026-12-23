@@ -11,7 +11,7 @@ import { descargar, subirChico, hacerPublico, linkPublico } from './drive.js';
 import { extraerCuadro, videoDelMotivo } from './captura.js';
 import { generarPdf } from './reporte.js';
 import { error } from './http.js';
-import { esStock, tomasStock, evaluarConteo, datosReporteStock } from './stock.js';
+import { esStock, tomasStock, evaluarParte, datosReporteStock } from './stock.js';
 
 const TABLAS = ['Config', 'Tiendas', 'Preguntas', 'Tomas', 'Formularios', 'Evidencias', 'Respuestas', 'Usuarios', 'Conteos'];
 
@@ -407,7 +407,7 @@ export async function registrarToma({ token, toma, archivos, archivo, segundos }
 
   const clips = (Array.isArray(archivos) && archivos.length ? archivos : archivo ? [{ ...archivo, segundos }] : [])
     .filter((a) => a?.id);
-  if (!clips.length) throw error(400, esStock(f) ? 'Falta la foto o el video' : 'Falta el video');
+  if (!clips.length) throw error(400, 'Falta el video');
   if (clips.length > MAX_CLIPS) throw error(400, `Máximo ${MAX_CLIPS} videos por toma`);
   const ahora = iso(new Date());
   const evs = clips.map((a) => ({
@@ -463,7 +463,7 @@ function segundoValido(x, evs) {
 // Evalúa (o reevalúa) todos los videos de una toma juntos y carga sus respuestas.
 // Si falla, deja el error con el número de intento en cada clip de la toma.
 async function evaluarGrupo(ctx, f, evs) {
-  if (esStock(f)) return evaluarConteo(ctx, f, evs);
+  if (esStock(f)) return evaluarParte(ctx, f, evs);
   const tienda = tiendaDe(ctx, f.tienda_id);
   const toma = evs[0].toma;
   const tomaDef = ctx.tomas.find((t) => t.id === toma) || { id: toma, nombre: toma, instruccion: '' };
@@ -610,7 +610,7 @@ export async function finalizar(ctx, f, { motivo = 'completo' } = {}) {
   await actualizarFilas('Formularios', [{ _row: f._row, estado: 'completado', completado_at: iso(fin), token: '', cruce_camaras: cruce, tomas_faltantes: faltantes.join(',') }]);
   Object.assign(f, { estado: 'completado', completado_at: iso(fin), tomas_faltantes: faltantes.join(',') });
   if (faltantes.length && esStock(f)) {
-    await slack.avisarAuditoria(`${tienda.nombre} terminó el control de stock ${f.id} sin cargar ${faltantes.length} de ${tomasDe(f).length} productos${motivo === 'tiempo' ? ' (se terminó el tiempo)' : ''}.`);
+    await slack.avisarAuditoria(`${tienda.nombre} terminó el control de stock ${f.id} sin cargar ${faltantes.length} de ${tomasDe(f).length} partes${motivo === 'tiempo' ? ' (se terminó el tiempo)' : ''}.`);
   } else if (faltantes.length) {
     await slack.avisarAuditoria(`${tienda.nombre} terminó el formulario ${f.id} sin las tomas ${faltantes.join(', ')}${motivo === 'tiempo' ? ' (se terminó el tiempo)' : ''}. Se pueden reenviar desde el panel.`);
   }
@@ -728,7 +728,7 @@ export async function pdfDeFormulario(ctx, formId) {
   if (!f) throw error(404, 'Formulario no encontrado');
   if (esStock(f)) {
     const datos = await datosReporteStock(ctx, f, { fechaLocal });
-    return { pdf: await generarPdf(datos), nombre: `ControlStock_${f.tienda_id}_${String(f.completado_at || f.enviado_at || '').slice(0, 10)}_${f.id}.pdf`, titulo: datos.titulo };
+    return { pdf: await generarPdf(datos), nombre: `ControlStock_${f.tienda_id}_${String(f.completado_at || f.enviado_at || '').slice(0, 10)}_${f.id}.pdf`, titulo: datos.titulo, resumen: datos.resumen };
   }
   const datos = await armarDatosReporte(ctx, f);
   return { pdf: await generarPdf(datos), nombre: `Auditoria_${f.tienda_id}_${String(f.completado_at || f.enviado_at || '').slice(0, 10)}_${f.id}.pdf`, titulo: datos.titulo };
@@ -769,8 +769,8 @@ export async function enviarReporteSiCorresponde(formId, { ctx: ctxDado } = {}) 
   if (f?.reporte_at !== marca) return { enviado: false, otro: true };
 
   try {
-    const { pdf, nombre, titulo } = await pdfDeFormulario(ctx, formId);
-    const r = await slack.subirArchivo({ canal, nombre, titulo, bytes: pdf, comentario: `*${titulo}*` });
+    const { pdf, nombre, titulo, resumen } = await pdfDeFormulario(ctx, formId);
+    const r = await slack.subirArchivo({ canal, nombre, titulo, bytes: pdf, comentario: `*${titulo}*${resumen ? `\n${resumen}` : ''}` });
     if (!r.ok) throw new Error(r.error || 'Slack no aceptó el archivo');
     await actualizarFilas('Formularios', [{ _row: f._row, reporte_at: iso(new Date()) }]);
     return { enviado: true };
@@ -789,8 +789,8 @@ export async function enviarReporteManual(ctx, formId, usuario) {
   if (f.estado !== 'completado') throw error(400, 'Solo se mandan reportes de formularios completados');
   const canal = process.env.SLACK_REPORTES_CHANNEL;
   if (!process.env.SLACK_BOT_TOKEN || !canal) throw error(400, 'Falta configurar SLACK_BOT_TOKEN o SLACK_REPORTES_CHANNEL');
-  const { pdf, nombre, titulo } = await pdfDeFormulario(ctx, formId);
-  const r = await slack.subirArchivo({ canal, nombre, titulo, bytes: pdf, comentario: `*${titulo}*` });
+  const { pdf, nombre, titulo, resumen } = await pdfDeFormulario(ctx, formId);
+  const r = await slack.subirArchivo({ canal, nombre, titulo, bytes: pdf, comentario: `*${titulo}*${resumen ? `\n${resumen}` : ''}` });
   if (!r.ok) throw error(502, `Slack no aceptó el archivo: ${r.error}`);
   await actualizarFilas('Formularios', [{ _row: f._row, reporte_at: iso(new Date()) }]);
   console.log('Reporte manual', formId, usuario?.email);
@@ -897,7 +897,7 @@ export function dataset(ctx, baseUrl = '') {
     evidencias: ctx.evidencias.map(({ _row, ...e }) => e),
     respuestas: ctx.respuestas.map(({ _row, ...r }) => r),
     usuarios: ctx.usuarios.map(({ _row, ...u }) => u),
-    conteos: ctx.conteos.map(({ _row, ...c }) => ({ ...c, reglas: parseJson(c.reglas, []) })),
+    conteos: ctx.conteos.map(({ _row, ...c }) => ({ ...c, reglas: parseJson(c.reglas, []), detalle: parseJson(c.detalle, {}) })),
     sincronizado: new Date().toISOString(),
   };
 }

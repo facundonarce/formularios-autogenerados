@@ -1,53 +1,55 @@
-// Control de stock: formulario aparte de la auditoría (tipo "stock").
-// Auditoría marca en la base qué productos contar; cada producto es una "toma" del formulario,
-// que se pide como foto o como video al azar para comparar después qué formato funciona mejor.
+// Control de stock: formulario aparte de la auditoría (tipo "stock"). Todo se pide en video y tiene tres clases de partes:
+//   sectores_producto: el cartel de cada sector y su grupo de productos, para ubicar el cartel (arriba, abajo, izquierda, derecha)
+//   sectores_estado:   el cartel de cada sector por estado (esperando partes, outlet, etc.) y lo que hay
+//   conteo:            un SKU a contar; la cantidad esperada se carga en el panel y nunca se le muestra a la tienda
+export const POSICIONES = ['Arriba', 'Abajo', 'Izquierda', 'Derecha'];
+export const POSICION_NO_DEFINIDA = 'Sin definir';
 
-// Reglas que la IA revisa en cada producto contado. "solo_video": no se puede ver en una foto.
+const TITULO_SECTORES = { sectores_producto: 'Sectores por tipo de producto', sectores_estado: 'Sectores por estado' };
+export const esConteo = (c) => c.clase === 'conteo';
+export const claseDe = (c) => (esConteo(c) ? 'Conteo' : 'Sectores');
+
+// Reglas que la IA revisa en cada producto contado.
 export const REGLAS_STOCK = [
-  { id: 'sectorizado', texto: 'El producto está en su sector, junto al cartel de su categoría' },
-  { id: 'apilamiento', texto: 'Las cajas respetan el apilamiento (misma orientación, sin cajas aplastadas ni inclinadas)' },
-  { id: 'colores', texto: 'Colores unificados: cada pila tiene un solo producto y color' },
-  { id: 'etiquetas', texto: 'Las etiquetas con el código se ven en todas las cajas' },
-  { id: 'frente_movido', texto: 'Se movió la pila de adelante para mostrar las cajas de atrás', solo_video: true },
+  { id: 'juntos', texto: 'Se bajaron las unidades y se ven todas juntas en una misma imagen' },
+  { id: 'etiquetas', texto: 'Se enfocó la etiqueta de cada unidad y se lee' },
 ];
 
-export const reglasDe = (modo) => REGLAS_STOCK.filter((r) => modo === 'video' || !r.solo_video);
+export const nombreParte = (c) => (esConteo(c) ? [c.producto, c.color].filter(Boolean).join(' ') || `SKU ${c.sku}` : TITULO_SECTORES[c.clase]);
 
-export const MAX_FOTOS = 6;
-
-// Foto o video, al azar por producto.
-export const elegirModo = (rng = Math.random) => (rng() < 0.5 ? 'foto' : 'video');
-
-export const nombreProducto = (c) => [c.producto, c.color].filter(Boolean).join(' ');
-
-export function instruccionConteo(c) {
-  const cartel = c.categoria ? `cartel del sector ${c.categoria}` : 'cartel de su sector';
-  return c.modo === 'foto'
-    ? `Contá todas las cajas de ${nombreProducto(c)}. Sacá primero una foto del ${cartel} con el producto al lado. Después sacá fotos donde se vean todas las cajas y sus etiquetas. Si hay pilas atrás, mové la de adelante y sacá otra foto. Hasta ${MAX_FOTOS} fotos.`
-    : `Contá todas las cajas de ${nombreProducto(c)}. Enfocá primero el ${cartel} y después el producto. Filmá cada caja de cerca, que se lea su etiqueta. Si hay pilas atrás, mové la de adelante para mostrar las de atrás.`;
+export function instruccionParte(c) {
+  if (c.clase === 'sectores_producto') {
+    return 'Para cada sector de la lista, parate de frente, a unos pasos, y enfocá el cartel junto con el grupo de productos más cercano, en la misma imagen. Quedate quieto unos segundos y después acercate al cartel para que se lea. No gires el dispositivo mientras filmás.';
+  }
+  if (c.clase === 'sectores_estado') {
+    return 'Para cada sector de la lista, enfocá primero su cartel, que se lea, y después mostrá todo lo que hay en ese sector. Si está vacío, mostralo vacío.';
+  }
+  return `Buscá todas las unidades de ${nombreParte(c)}${c.producto ? ` (SKU ${c.sku})` : ''} en el depósito, bajalas y ponelas juntas. Filmá primero todas en una misma imagen y después, sin cortar, enfocá de cerca la etiqueta de cada una.`;
 }
 
-export function mostrarConteo(c) {
-  const cartel = c.categoria ? `Cartel del sector ${c.categoria}, con el producto al lado` : 'Cartel del sector, con el producto al lado';
-  return c.modo === 'foto'
-    ? [cartel, 'Todas las cajas del producto', 'La etiqueta de cada caja, que se lea el código', 'Las pilas de atrás (mové la de adelante y sacá otra foto)']
-    : [cartel, 'Cada caja del producto, de cerca', 'La etiqueta de cada caja, que se lea el código', 'Las pilas de atrás (mové la de adelante)'];
+export function mostrarParte(c) {
+  if (c.clase === 'sectores_producto') return sectoresParte(c).map((s) => `${s.sector}: el cartel y el grupo de productos, juntos en la imagen`);
+  if (c.clase === 'sectores_estado') return sectoresParte(c).map((s) => `${s.sector}: el cartel y lo que hay en el sector`);
+  return ['Todas las unidades del producto, abajo y juntas', 'La etiqueta de cada unidad, de cerca y que se lea'];
 }
 
-// Arma los conteos de un control a partir de las filas marcadas de la base (una por producto).
-export function armarConteos(filas, { formularioId, tiendaId, rng = Math.random, nuevoId }) {
-  return filas.map((s) => ({
-    id: nuevoId('C'),
-    formulario_id: formularioId,
-    tienda_id: tiendaId,
-    sku: String(s.sku || '').trim(),
-    producto: String(s.producto || '').trim(),
-    color: String(s.color || '').trim(),
-    categoria: String(s.categoria || '').trim(),
-    stock_sistema: Number(s.stock_sistema) || 0,
-    modo: elegirModo(rng),
-  }));
+// Sectores de una parte: [{ sector, cartel, posicion, corresponde, motivo, ... }] (solo { sector } hasta que la IA evalúa).
+export const sectoresParte = (c) => c.detalle?.sectores || [];
+
+// Cómo salió un sector: el cartel se tiene que ver y los productos tienen que corresponder.
+export function resultadoSector(s) {
+  if (s.cartel === 'No') return { tono: 'mal', texto: 'Sin cartel' };
+  if (s.corresponde === 'No') return { tono: 'mal', texto: 'No cumple' };
+  if (s.cartel !== 'Si' || s.corresponde !== 'Si') return { tono: 'medio', texto: 'Revisar' };
+  return { tono: 'ok', texto: 'Cumple' };
 }
 
-// Una fila de la base cuenta si la columna "contar" dice SI (o X, o 1).
-export const marcadaParaContar = (s) => /^(si|sí|x|1|true)$/i.test(String(s.contar || '').trim());
+// Compara lo que contó la IA con la cantidad esperada. "Revisar": la cantidad da bien, pero el video no alcanza para confirmarlo.
+export function resultadoConteo(c, umbral = 70) {
+  const dif = Number(c.diferencia) || 0;
+  const leidas = Number(c.detalle?.etiquetas_leidas) || 0;
+  if (dif) return { tono: 'mal', texto: dif < 0 ? `Faltan ${-dif}` : `Sobran ${dif}` };
+  if (c.etiqueta_coincide !== 'SI') return { tono: 'mal', texto: 'Otra etiqueta' };
+  if (Number(c.confianza) < Number(umbral) || leidas < Number(c.contado)) return { tono: 'medio', texto: 'Revisar' };
+  return { tono: 'ok', texto: 'OK' };
+}

@@ -2,6 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { api } from './api.js';
 import { calcularPuntaje } from '../../shared/logic.js';
+import { esConteo, resultadoConteo } from '../../shared/stock.js';
 
 const Ctx = createContext(null);
 export const useDatos = () => useContext(Ctx);
@@ -57,10 +58,14 @@ function derivar(data) {
   for (const c of data.conteos || []) (conteosPorForm[c.formulario_id] ||= []).push(c);
   const controlesStock = data.formularios.filter((f) => f.tipo === 'stock' && tiendaPorId[f.tienda_id]).map((f) => {
     const conteos = String(f.tomas || '').split(',').filter(Boolean).map((cid) => (conteosPorForm[f.id] || []).find((c) => c.id === cid)).filter(Boolean);
+    const productos = conteos.filter(esConteo);
+    const tonos = productos.filter((c) => c.evaluado_at).map((c) => resultadoConteo(c, data.config.umbral_confianza).tono);
     return {
       ...f, tienda: tiendaPorId[f.tienda_id], conteos, evidencias: evPorForm[f.id] || [], fechaRef: f.enviado_at,
-      evaluados: conteos.filter((c) => c.evaluado_at).length,
-      conDiferencia: conteos.filter((c) => c.evaluado_at && Number(c.diferencia) !== 0).length,
+      evaluados: tonos.length,
+      contar: productos.length,
+      alertas: tonos.filter((t) => t === 'mal').length,
+      revisar: tonos.filter((t) => t === 'medio').length,
     };
   });
 

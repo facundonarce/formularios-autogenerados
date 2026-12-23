@@ -115,16 +115,27 @@ export function generarDemo(ahora = new Date()) {
   const t0 = tiendas[0];
   const fs = { id: 'S-DEMO-1', tienda_id: t0.id, tipo: 'stock', estado: 'completado', enviado_at: new Date(ahora - 86400000).toISOString(),
     iniciado_at: new Date(ahora - 86400000 + 120000).toISOString(), completado_at: new Date(ahora - 86400000 + 900000).toISOString(), dni: '30111222', tomas: '', tomas_faltantes: '' };
-  [['BEV-V3-NM', 'Cochecito Beverly V3', 'Negro melange', 'Cochecitos', 5, 5, 'foto'], ['BUT-X1-GR', 'Butaca X1', 'Gris', 'Butacas', 3, 2, 'video'], ['CUN-Z-BL', 'Cuna Z', 'Blanca', 'Cunas', 2, 2, 'video']]
-    .forEach(([sku, producto, color, categoria, sis, cont, modo], i) => {
-      const reglas = [['sectorizado', 'Si', `Cartel de ${categoria} visible al lado`], ['apilamiento', i === 1 ? 'No' : 'Si', i === 1 ? 'Una caja apoyada de costado arriba de la pila' : 'Cajas horizontales, sin aplastar'],
-        ['colores', 'Si', 'Una sola pila del mismo color'], ['etiquetas', 'Si', 'Se leen todas las etiquetas']].concat(modo === 'video' ? [['frente_movido', i === 2 ? 'No' : 'Si', i === 2 ? 'No se movió la pila de adelante' : 'Movió la pila de adelante']] : [])
-        .map(([rid, cumple, motivo]) => ({ id: rid, cumple, motivo }));
-      const c = { id: `C-DEMO-${i + 1}`, formulario_id: fs.id, tienda_id: t0.id, sku, producto, color, categoria, stock_sistema: sis, modo,
-        contado: cont, diferencia: cont - sis, etiqueta_coincide: 'SI', reglas, motivo: `${cont} cajas en una pila junto al cartel de ${categoria}; etiquetas ${sku} legibles`, confianza: 85, evaluado_at: fs.completado_at };
-      conteos.push(c);
-      evidencias.push({ id: id('E'), formulario_id: fs.id, toma: c.id, url: '', segundos: modo === 'video' ? 40 : '', creado_at: fs.completado_at, evaluado_at: fs.completado_at });
-    });
+  const parte = (datos) => {
+    const c = { id: `C-DEMO-${conteos.length + 1}`, formulario_id: fs.id, tienda_id: t0.id, evaluado_at: fs.completado_at, reglas: [], detalle: {}, ...datos };
+    conteos.push(c);
+    evidencias.push({ id: id('E'), formulario_id: fs.id, toma: c.id, url: '', segundos: 40, creado_at: fs.completado_at, evaluado_at: fs.completado_at });
+  };
+  parte({ clase: 'sectores_producto', detalle: { sectores: [
+    { sector: 'Butacas', cartel: 'Si', posicion: 'Arriba', corresponde: 'Si', motivo: 'Cartel "Butacas" colgado arriba de dos pilas de butacas', confianza: 92 },
+    { sector: 'Cochecitos', cartel: 'Si', posicion: 'Izquierda', corresponde: 'Si', motivo: 'Cartel "Cochecitos" en la pared, a la izquierda de la estantería', confianza: 88 },
+    { sector: 'Lactancia', cartel: 'Si', posicion: 'Abajo', corresponde: 'No', motivo: 'Hay cajas de mochilas mezcladas con sacaleches', confianza: 80 },
+  ] } });
+  parte({ clase: 'sectores_estado', detalle: { sectores: [
+    { sector: 'Esperando partes', cartel: 'Si', corresponde: 'Si', motivo: 'Cartel legible; dos cochecitos abiertos en el sector', confianza: 85 },
+    { sector: 'Outlet', cartel: 'Si', corresponde: 'Si', motivo: 'Cartel legible; el sector está vacío', confianza: 90 },
+    { sector: 'Reservas', cartel: 'No', corresponde: 'No', motivo: 'No se mostró el cartel de Reservas', confianza: 78 },
+  ] } });
+  [['BEV-V3-NM', 'Cochecito Beverly V3 Negro melange', 5, 5, 5], ['BUT-X1-GR', 'Butaca X1 Gris', 3, 2, 2], ['CUN-Z-BL', 'Cuna Z Blanca', 4, 4, 3]]
+    .forEach(([sku, producto, esperadas, contado, leidas]) => parte({
+      clase: 'conteo', sku, producto, stock_sistema: esperadas, contado, diferencia: contado - esperadas, etiqueta_coincide: 'SI',
+      reglas: [{ id: 'juntos', cumple: 'Si', motivo: `Se ven ${contado} cajas juntas en el piso` }, { id: 'etiquetas', cumple: leidas < contado ? 'No' : 'Si', motivo: `Se enfocaron ${leidas} etiquetas` }],
+      motivo: `${contado} cajas juntas; se leen ${leidas} etiquetas ${sku}`, confianza: 85, detalle: { etiquetas_leidas: leidas, codigos: [sku] },
+    }));
   fs.tomas = conteos.map((c) => c.id).join(',');
   formularios.push(fs);
 

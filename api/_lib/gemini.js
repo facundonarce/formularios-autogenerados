@@ -1,5 +1,7 @@
 // Agente evaluador: manda el video de una toma a Gemini con las preguntas que cubre
 // y recibe una respuesta por pregunta, con confianza, motivo y segundo del video.
+import { POSICIONES, POSICION_NO_DEFINIDA } from '../../shared/stock.js';
+
 const BASE = 'https://generativelanguage.googleapis.com';
 // GEMINI_MODEL puede tener varios modelos separados por coma: si el primero está saturado se prueba el siguiente.
 const MODELOS = () => String(process.env.GEMINI_MODEL || 'gemini-3.8-flash').split(',').map((m) => m.trim()).filter(Boolean);
@@ -94,13 +96,13 @@ async function subirArchivo(bytes, mime, key) {
 }
 
 // Arma las partes de la request: si todos los archivos entran en el límite van en la misma request;
-// si no, cada uno se sube aparte a Gemini. `rotulo` antepone "Video 1:", "Foto 2:", etc. cuando hay varios.
-async function partesDe(lista, key, rotulo = 'Video') {
+// si no, cada uno se sube aparte a Gemini. Si hay varios, cada uno va precedido por "Video 1:", "Video 2:", etc.
+async function partesDe(lista, key) {
   const total = lista.reduce((s, v) => s + v.bytes.byteLength, 0);
   const partes = [];
   for (const [i, v] of lista.entries()) {
     const tipo = (v.mime || 'video/webm').split(';')[0];
-    if (lista.length > 1) partes.push({ text: `${rotulo} ${i + 1}:` });
+    if (lista.length > 1) partes.push({ text: `Video ${i + 1}:` });
     partes.push(total <= INLINE_MAX
       ? { inline_data: { mime_type: tipo, data: Buffer.from(v.bytes).toString('base64') } }
       : await subirArchivo(v.bytes, tipo, key));
@@ -150,21 +152,33 @@ export async function evaluarToma({ videos, bytes, mime, toma, preguntas, produc
 
 /* ---------------- Control de stock ---------------- */
 
-export function armarPromptStock({ conteo, tienda, reglas, cantidad = 1, duraciones = [] }) {
-  const medio = conteo.modo === 'foto' ? (cantidad > 1 ? `${cantidad} fotos` : 'una foto') : (cantidad > 1 ? `${cantidad} videos` : 'un video');
+const claveGemini = () => {
+  if (!process.env.GEMINI_API_KEY) throw new Error('Falta GEMINI_API_KEY');
+  return process.env.GEMINI_API_KEY;
+};
+
+function textoDuracion(duraciones) {
   const durs = duraciones.filter((d) => Number(d) > 0);
-  return `Sos auditor de stock de Carestino (productos para bebés). Recibís ${medio} sacad${conteo.modo === 'foto' ? 'as' : 'os'} en el depósito de "${tienda.nombre}" para contar un producto.
-${conteo.modo === 'video' && durs.length ? `Duración: ${durs.map((d, i) => (durs.length > 1 ? `video ${i + 1}: ${d} s` : `${d} s`)).join(', ')}.` : ''}
-Producto a contar: ${[conteo.producto, conteo.color].filter(Boolean).join(' ')}${conteo.sku ? ` (código ${conteo.sku})` : ''}${conteo.categoria ? `. Sector: ${conteo.categoria}` : ''}.
+  if (!durs.length) return '';
+  return `Duración: ${durs.map((d, i) => (durs.length > 1 ? `video ${i + 1}: ${d} s` : `${d} s`)).join(', ')}.`;
+}
+
+// La cantidad esperada NO va en el prompt: la IA tiene que contar sin saber cuánto debería dar.
+export function armarPromptStock({ conteo, tienda, reglas, cantidad = 1, duraciones = [] }) {
+  return `Sos auditor de stock de Carestino (productos para bebés). Recibís ${cantidad > 1 ? `${cantidad} videos grabados` : 'un video grabado'} en el depósito de "${tienda.nombre}" para contar un producto. ${textoDuracion(duraciones)}
+Producto a contar: ${[conteo.producto, conteo.color].filter(Boolean).join(' ') || 'el que corresponde al código'} (SKU ${conteo.sku}).
+
+Al encargado se le pidió bajar todas las unidades, filmarlas juntas en una misma imagen y después enfocar la etiqueta de cada una.
 
 Qué tenés que hacer:
-1) Contá las cajas de ESTE producto y color que se ven. Cada caja cuenta como una unidad. No cuentes dos veces la misma caja aunque aparezca en varias ${conteo.modo === 'foto' ? 'fotos' : 'partes del video'}: seguí el recorrido y las posiciones. No cuentes cajas de otros productos o colores.
-2) Mirá las etiquetas: "etiqueta_coincide" es true solo si en las etiquetas que se leen el código o la descripción corresponden a este producto y color. Si alguna caja tiene la etiqueta de otro producto o color, es false y decí cuál en el motivo.
-3) Revisá cada regla y respondé "Si", "No" o "No se puede relevar", con un motivo corto y concreto:
+1) "contado": cuántas unidades distintas de ESTE producto se ven. Cada caja cuenta como una unidad. Contá primero en la imagen donde se ven todas juntas y después verificá con el recorrido de las etiquetas. No cuentes dos veces la misma unidad aunque aparezca en varias partes ${cantidad > 1 ? 'o en varios videos' : 'del video'}. No cuentes unidades cuya etiqueta sea de otro producto o color.
+2) "etiquetas_leidas": en cuántas unidades distintas se enfocó la etiqueta y se llega a leer. "codigos": los códigos que leíste, sin repetir, tal como figuran.
+3) "etiqueta_coincide": true solo si todas las etiquetas que se leen corresponden a este SKU o producto. Si alguna es de otro producto o color, o si no se lee ninguna, es false; decí cuál en el motivo.
+4) Revisá cada regla y respondé "Si", "No" o "No se puede relevar", con un motivo corto y concreto:
 ${reglas.map((r) => `   - ${r.id}: ${r.texto}`).join('\n')}
-4) En "motivo" resumí la evidencia: cuántas cajas viste, en cuántas pilas y dónde, y qué etiquetas se leyeron.
-5) "confianza" (0 a 100): qué tan seguro estás del conteo. Si hay cajas tapadas, etiquetas que no se leen o pilas que no se movieron, bajala.
-6) ${conteo.modo === 'foto' ? '"segundo": -1. "foto": el número de foto que mejor muestra el producto.' : '"segundo": el segundo del video que mejor muestra el producto; "video": el número de video.'}
+5) "motivo": la evidencia en una o dos frases: cuántas unidades se ven juntas, cuántas etiquetas se enfocaron y qué dicen.
+6) "confianza" (0 a 100): qué tan seguro estás del conteo. Bajala si hay unidades tapadas, si no se ven todas juntas o si el número de unidades y el de etiquetas no coinciden.
+7) "segundo": el segundo del video donde mejor se ven todas las unidades juntas (o -1); "video": el número de video.
 No inventes: contá solo lo que se ve.`;
 }
 
@@ -172,12 +186,14 @@ const SCHEMA_STOCK = {
   type: 'OBJECT',
   properties: {
     contado: { type: 'INTEGER' },
+    etiquetas_leidas: { type: 'INTEGER' },
+    codigos: { type: 'ARRAY', items: { type: 'STRING' } },
     etiqueta_coincide: { type: 'BOOLEAN' },
     reglas: {
       type: 'ARRAY',
       items: {
         type: 'OBJECT',
-        properties: { id: { type: 'STRING' }, cumple: { type: 'STRING' }, motivo: { type: 'STRING' } },
+        properties: { id: { type: 'STRING' }, cumple: { type: 'STRING', enum: ['Si', 'No', 'No se puede relevar'] }, motivo: { type: 'STRING' } },
         required: ['id', 'cumple', 'motivo'],
       },
     },
@@ -185,19 +201,71 @@ const SCHEMA_STOCK = {
     confianza: { type: 'INTEGER' },
     segundo: { type: 'NUMBER' },
     video: { type: 'INTEGER' },
-    foto: { type: 'INTEGER' },
   },
-  required: ['contado', 'etiqueta_coincide', 'reglas', 'motivo', 'confianza'],
+  required: ['contado', 'etiquetas_leidas', 'codigos', 'etiqueta_coincide', 'reglas', 'motivo', 'confianza', 'segundo'],
 };
 
-// archivos: [{ bytes, mime }] (fotos o videos del producto). Devuelve el conteo con todas las reglas respondidas.
+// archivos: [{ bytes, mime }] con los videos del producto. Devuelve el conteo con todas las reglas respondidas.
 export async function contarStock({ archivos, conteo, tienda, reglas, duraciones = [] }) {
-  const key = process.env.GEMINI_API_KEY;
-  if (!key) throw new Error('Falta GEMINI_API_KEY');
-  const partes = await partesDe(archivos, key, conteo.modo === 'foto' ? 'Foto' : 'Video');
+  const key = claveGemini();
+  const partes = await partesDe(archivos, key);
   const out = await generar(partes, armarPromptStock({ conteo, tienda, reglas, cantidad: archivos.length, duraciones }), SCHEMA_STOCK, key);
+  // Sin un número no hay conteo: se reintenta, en lugar de guardar 0 y dar una alerta falsa.
+  if (!Number.isInteger(out.contado) || out.contado < 0) throw new Error('Gemini: respuesta sin conteo');
   const porId = Object.fromEntries((out.reglas || []).map((r) => [r.id, r]));
   out.reglas = reglas.map((r) => porId[r.id] || { id: r.id, cumple: 'No se puede relevar', motivo: 'Sin respuesta del modelo' });
-  out.contado = Math.max(0, Math.round(Number(out.contado) || 0));
   return out;
+}
+
+export function armarPromptSectores({ clase, sectores, tienda, cantidad = 1, duraciones = [] }) {
+  const porProducto = clase === 'sectores_producto';
+  return `Sos auditor de depósitos de Carestino (productos para bebés). Recibís ${cantidad > 1 ? `${cantidad} videos grabados` : 'un video grabado'} en el depósito de "${tienda.nombre}". ${textoDuracion(duraciones)}
+El depósito está dividido en sectores ${porProducto ? 'por tipo de producto' : 'por estado del producto'}, cada uno con su cartel. Al encargado se le pidió mostrar estos sectores: ${sectores.join('; ')}.
+
+Para CADA sector de esa lista, devolvé un elemento con:
+- "sector": el nombre tal como figura en la lista.
+- "cartel": "Si" si se ve y se lee el cartel de ese sector; "No" si no se mostró o no hay cartel; "No se puede relevar" si se ve un cartel pero no se lee.
+${porProducto ? `- "posicion": dónde está el cartel respecto del grupo de productos más cercano de ese sector, visto de frente y desde la cámara: "Arriba", "Abajo", "Izquierda" o "Derecha" (del grupo). Usá la imagen donde se ven el cartel y los productos juntos; si nunca aparecen juntos, seguí el movimiento de la cámara entre uno y otro. Si no se puede saber, "Sin definir". Si está en diagonal, elegí la dirección que más se nota y aclaralo en el motivo.
+- "corresponde": "Si" si los productos de ese grupo son del tipo que dice el cartel; "No" si hay productos de otro tipo mezclados; "No se puede relevar" si no se distinguen.` : `- "corresponde": "Si" si se ve el sector con sus productos separados del resto, o el sector vacío; "No" si no se mostró lo que hay, o si se ve algo que claramente no corresponde a ese estado; "No se puede relevar" si no se distingue. No supongas el estado de un producto si no hay nada que lo indique.`}
+- "motivo": una frase con la evidencia: qué dice el cartel, qué productos hay${porProducto ? ' y dónde está el cartel respecto de ellos' : ' (o si está vacío)'}.
+- "confianza": 0 a 100.
+- "segundo": el segundo del video donde mejor se ve el cartel${porProducto ? ' junto con los productos' : ''} (o -1 si no se mostró); "video": el número de video.
+No inventes: respondé solo con lo que se ve.`;
+}
+
+const SCHEMA_SECTORES = (sectores) => ({
+  type: 'OBJECT',
+  properties: {
+    sectores: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          sector: { type: 'STRING', enum: sectores },
+          cartel: { type: 'STRING', enum: ['Si', 'No', 'No se puede relevar'] },
+          posicion: { type: 'STRING', enum: [...POSICIONES, POSICION_NO_DEFINIDA] },
+          corresponde: { type: 'STRING', enum: ['Si', 'No', 'No se puede relevar'] },
+          motivo: { type: 'STRING' },
+          confianza: { type: 'INTEGER' },
+          segundo: { type: 'NUMBER' },
+          video: { type: 'INTEGER' },
+        },
+        required: ['sector', 'cartel', 'corresponde', 'motivo', 'confianza', 'segundo'],
+      },
+    },
+  },
+  required: ['sectores'],
+});
+
+// Devuelve un resultado por sector pedido, en el mismo orden.
+export async function evaluarSectores({ archivos, clase, sectores, tienda, duraciones = [] }) {
+  const key = claveGemini();
+  const partes = await partesDe(archivos, key);
+  const out = await generar(partes, armarPromptSectores({ clase, sectores, tienda, cantidad: archivos.length, duraciones }), SCHEMA_SECTORES(sectores), key);
+  if (!out.sectores?.length) throw new Error('Gemini: respuesta sin sectores');
+  return sectores.map((sector) => {
+    const s = out.sectores.find((x) => x.sector === sector)
+      || { sector, cartel: 'No se puede relevar', corresponde: 'No se puede relevar', motivo: 'Sin respuesta del modelo', confianza: 0, segundo: -1 };
+    return clase === 'sectores_producto' ? { ...s, posicion: POSICIONES.includes(s.posicion) && s.cartel !== 'No' ? s.posicion : POSICION_NO_DEFINIDA } : s;
+  });
 }

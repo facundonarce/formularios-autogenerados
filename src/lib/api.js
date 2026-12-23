@@ -41,16 +41,8 @@ const USUARIO_DEMO = { email: 'facundoarce@biamex.com', nombre: 'Facundo Arce', 
 async function accionDemo(b) {
   await espera(350);
   const db = demoDb();
-  if (b.accion === 'stock_resumen') {
-    return { total: 120, sin_tienda: [], tiendas: db.tiendas.slice(0, 6).map((t, i) => ({ tienda_id: t.id, productos: 20, unidades: [64, 51, 80, 47, 33, 58][i] })) };
-  }
-  if (b.accion === 'stock_productos') {
-    return { productos: [['BEV-V3-NM', 'Cochecito Beverly V3 Negro melange', 5, 'Cochecitos'], ['BUT-X1-GR', 'Butaca X1 Gris', 3, 'Butacas'], ['CUN-Z-BL', 'Cuna Z Blanca', 2, 'Cunas'],
-      ['MOC-P-AZ', 'Mochila Porteo Azul', 7, 'Porteo'], ['SIL-C-RO', 'Silla de comer C Roja', 4, 'Sillas de comer'], ['MEC-M-BE', 'Mecedora M Beige', 1, 'Mecedoras']]
-      .map(([sku, nombre, stock, categoria]) => ({ sku, nombre, stock, categoria })) };
-  }
   if (b.accion === 'control_stock') {
-    return { ok: true, id: 'S-DEMO-2', link: `${location.origin}${location.pathname}?stock=1#/conteo/demo`, productos: (b.skus || []).length };
+    return { ok: true, id: 'S-DEMO-2', link: `${location.origin}${location.pathname}?stock=1#/conteo/demo`, productos: b.productos.length };
   }
   const f = db.formularios.find((x) => x.id === b.formulario);
   if (b.accion === 'reenviar') {
@@ -138,10 +130,10 @@ export const api = {
     return cacheCapturas.get(respuestaId);
   },
 
-  // Foto o captura de un producto contado en un control de stock (object URL, o null en el demo).
-  async capturaConteo(conteoId) {
+  // Captura de una parte de un control de stock (object URL, o null en el demo).
+  async capturaConteo(conteoId, sector) {
     if (DEMO) return null;
-    const r = await fetch(`/api/captura?conteo=${encodeURIComponent(conteoId)}`, { headers: tokenGoogle ? { Authorization: `Bearer ${tokenGoogle}` } : {} });
+    const r = await fetch(`/api/captura?conteo=${encodeURIComponent(conteoId)}${sector != null ? `&sector=${sector}` : ''}`, { headers: tokenGoogle ? { Authorization: `Bearer ${tokenGoogle}` } : {} });
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `Error ${r.status}`);
     return URL.createObjectURL(await r.blob());
   },
@@ -159,17 +151,21 @@ export const api = {
       await espera(500);
       // En el demo, ?minutos= y ?max= acortan los tiempos para probar el cierre y el corte de los videos.
       const q = new URLSearchParams(location.search);
-      // ?stock=1: control de stock de ejemplo (un producto con fotos y otro con video).
+      // ?stock=1: control de stock de ejemplo.
       if (q.get('stock')) {
-        const { instruccionConteo, mostrarConteo, nombreProducto } = await import('../../shared/stock.js');
-        const cs = [
-          { id: 'C-1', producto: 'Cochecito Beverly V3', color: 'Negro melange', categoria: 'Cochecitos', modo: 'foto' },
-          { id: 'C-2', producto: 'Butaca X1', color: 'Gris', categoria: 'Butacas', modo: 'video' },
+        const { instruccionParte, mostrarParte, nombreParte } = await import('../../shared/stock.js');
+        const sectores = (...xs) => ({ sectores: xs.map((sector) => ({ sector })) });
+        const partes = [
+          { id: 'C-1', clase: 'sectores_producto', detalle: sectores('Butacas', 'Cochecitos', 'Lactancia') },
+          { id: 'C-2', clase: 'sectores_estado', detalle: sectores('Esperando partes', 'Outlet', 'Reservas') },
+          { id: 'C-3', clase: 'conteo', sku: 'BEV-V3-NM', producto: 'Cochecito Beverly V3 Negro melange' },
+          { id: 'C-4', clase: 'conteo', sku: 'BUT-X1-GR', producto: 'Butaca X1 Gris' },
+          { id: 'C-5', clase: 'conteo', sku: 'CUN-Z-BL', producto: '' },
         ];
         return {
           id: 'S-DEMO', tienda: { nombre: 'Tienda Recoleta', pais: 'Argentina' }, tipo: 'stock', limite: null, identificado: false,
           minutos: Number(q.get('minutos')) || 30, minutos_ultima: 30, max_video_seg: Number(q.get('max')) || 120, productos: [],
-          tomas: cs.map((c) => ({ id: c.id, nombre: nombreProducto(c), modo: c.modo, instruccion: instruccionConteo(c), mostrar: mostrarConteo(c), hecha: false })),
+          tomas: partes.map((c) => ({ id: c.id, clase: c.clase, nombre: nombreParte(c), instruccion: instruccionParte(c), mostrar: mostrarParte(c), hecha: false })),
         };
       }
       const productos = ['El cochecito exhibido más cerca de la caja', 'La butaca para auto exhibida en la tarima principal', 'La cuna exhibida más cerca del espejo'];
