@@ -1,13 +1,13 @@
 // Control de stock: formulario aparte de la auditoría. Se cargan los SKUs y la cantidad esperada, se manda el link a mano
 // y la IA cuenta cada producto en el video y ubica los carteles de los sectores.
 import { useEffect, useState } from 'react';
-import { Boxes, Download, Send, Image as ImageIcon } from 'lucide-react';
+import { Boxes, Download, Send, Sparkles, Image as ImageIcon } from 'lucide-react';
 import { useDatos } from '../lib/datos.jsx';
 import { api } from '../lib/api.js';
 import { Card, CardTitle, Tabla, Boton, Badge, Guion, Drawer, LinkCopiable, Aviso } from '../components/ui.jsx';
 import GenerarControl from '../components/GenerarControl.jsx';
 import { fechaHora, TONO_ESTADO, nombreEstado } from '../lib/format.js';
-import { REGLAS_STOCK, esConteo, claseDe, nombreParte, resultadoConteo, resultadoSector, sectoresParte } from '../../shared/stock.js';
+import { textoRegla as nombreRegla, motivoSector, esConteo, claseDe, nombreParte, resultadoConteo, resultadoSector, sectoresParte } from '../../shared/stock.js';
 
 export default function Stock() {
   const { data, d } = useDatos();
@@ -40,12 +40,21 @@ const tonoRegla = (v) => (String(v).toLowerCase() === 'si' ? 'ok' : String(v).to
 const textoRegla = (v) => (String(v).toLowerCase() === 'si' ? 'Cumple' : String(v).toLowerCase() === 'no' ? 'No cumple' : 'No se ve');
 
 function DetalleControl({ control: f, puede, umbral, onCerrar }) {
+  const { accion } = useDatos();
   const [msg, setMsg] = useState(null);
   const [ocupado, setOcupado] = useState(null);
   if (!f) return null;
   async function hacer(cual, fn) {
     setOcupado(cual); setMsg(null);
     try { await fn(); setMsg({ tono: 'ok', texto: cual === 'slack' ? 'Reporte enviado a Slack.' : 'PDF descargado.' }); } catch (e) { setMsg({ tono: 'mal', texto: e.message }); } finally { setOcupado(null); }
+  }
+  // Usa los mismos videos y reemplaza el resultado anterior de esa parte.
+  async function reevaluar(c) {
+    setOcupado(c.id); setMsg(null);
+    try {
+      const r = await accion({ accion: 'reevaluar', formulario: f.id, toma: c.id });
+      setMsg(r.errores.length ? { tono: 'mal', texto: `La IA no pudo reevaluar: ${r.errores.join('; ')}` } : { tono: 'ok', texto: `${nombreParte(c)}: resultado actualizado.` });
+    } catch (e) { setMsg({ tono: 'mal', texto: e.message }); } finally { setOcupado(null); }
   }
   return (
     <Drawer abierto onCerrar={onCerrar} titulo={`Control de stock · ${f.tienda.nombre}`} subtitulo={`${f.id} · ${fechaHora(f.fechaRef, f.tienda.timezone)}${f.dni ? ` · documento ${f.dni}` : ''}`}>
@@ -72,7 +81,12 @@ function DetalleControl({ control: f, puede, umbral, onCerrar }) {
                   <div className="font-bold text-tx">{nombreParte(c)}</div>
                   {c.producto && <div className="text-[11px] text-muted">{c.sku}</div>}
                 </div>
-                {res && <Badge tono={res.tono}>{res.texto}</Badge>}
+                <div className="flex items-center gap-2">
+                  {res && <Badge tono={res.tono}>{res.texto}</Badge>}
+                  {f.estado === 'completado' && c.evaluado_at && evs.length > 0 && (
+                    <Boton icon={Sparkles} disabled={!puede || !!ocupado} cargando={ocupado === c.id} onClick={() => reevaluar(c)}>Reevaluar con IA</Boton>
+                  )}
+                </div>
               </div>
               {!evs.length ? <p className="text-xs text-muted mt-2">{f.estado === 'completado' ? 'No se cargó.' : 'Todavía no se cargó.'}</p>
                 : !c.evaluado_at ? <p className="text-xs text-muted mt-2">{evs.some((e) => e.error) ? 'La IA no pudo evaluarlo; se reintenta solo.' : 'Evaluando con IA…'}</p>
@@ -106,7 +120,7 @@ function Conteo({ c }) {
           {(c.reglas || []).map((r) => (
             <li key={r.id} className="text-xs flex gap-2 items-start">
               <Badge tono={tonoRegla(r.cumple)}>{textoRegla(r.cumple)}</Badge>
-              <span><span className="text-tx">{REGLAS_STOCK.find((x) => x.id === r.id)?.texto || r.id}</span>{r.motivo ? <span className="text-muted"> · {r.motivo}</span> : null}</span>
+              <span><span className="text-tx">{nombreRegla(r.id)}</span>{r.motivo ? <span className="text-muted"> · {r.motivo}</span> : null}</span>
             </li>
           ))}
         </ul>
@@ -127,9 +141,9 @@ function Sectores({ c }) {
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="font-semibold text-tx">{s.sector}</span>
                 <Badge tono={res.tono}>{res.texto}</Badge>
-                {s.posicion && <Badge tono="neutro">Cartel: {s.posicion.toLowerCase()}</Badge>}
+                {c.clase === 'sectores_producto' && s.posicion && <Badge tono="neutro">Cartel: {s.posicion.toLowerCase()}</Badge>}
               </div>
-              <p className="text-xs text-tx2">{s.motivo}<span className="text-muted"> · confianza {s.confianza}</span></p>
+              <p className="text-xs text-tx2">{motivoSector(s)}<span className="text-muted"> · confianza {s.confianza}</span></p>
             </div>
             {s.captura && <FotoConteo id={c.id} sector={i} />}
           </li>

@@ -3,7 +3,7 @@
 // No lleva puntaje: el resultado es la diferencia contra la cantidad esperada y cómo están los sectores.
 import { randomToken, randomCode } from '../../shared/logic.js';
 import { sectoresDeTienda, SECTORES_STOCK } from '../../shared/catalog.js';
-import { esConteo, instruccionParte, mostrarParte, nombreParte, resultadoConteo, resultadoSector, sectoresParte, REGLAS_STOCK } from '../../shared/stock.js';
+import { esConteo, instruccionParte, mostrarParte, nombreParte, resultadoConteo, resultadoSector, motivoSector, sectoresParte, textoRegla, REGLAS_STOCK } from '../../shared/stock.js';
 import { agregarFilas, actualizarFilas, parseJson } from './sheets.js';
 import { contarStock, evaluarSectores } from './gemini.js';
 import { descargar, subirChico, hacerPublico, linkPublico } from './drive.js';
@@ -103,7 +103,7 @@ async function resultadoIA(c, archivos, tienda, duraciones, nombre) {
     return {
       contado: r.contado, diferencia: r.contado - Number(c.stock_sistema), etiqueta_coincide: r.etiqueta_coincide ? 'SI' : 'NO',
       reglas: r.reglas, motivo: r.motivo, confianza: r.confianza, segundo: Number(r.segundo) >= 0 ? Math.round(Number(r.segundo)) : -1,
-      captura: await capturar(archivos, r, nombre), detalle: { etiquetas_leidas: r.etiquetas_leidas, codigos: r.codigos },
+      captura: await capturar(archivos, r, nombre), detalle: { etiquetas_leidas: r.etiquetas_leidas, sin_leer: r.sin_leer, codigos: r.codigos, cajas: r.cajas },
     };
   }
   const evaluados = await evaluarSectores({ archivos, clase: c.clase, sectores: sectoresParte(c).map((s) => s.sector), tienda, duraciones });
@@ -177,7 +177,7 @@ export async function datosReporteStock(ctx, f, { imagenes = true, fechaLocal })
       });
       for (const r of parseJson(c.reglas, [])) {
         const ch = chipRegla(r.cumple);
-        filas.push({ num: '', pregunta: REGLAS_STOCK.find((x) => x.id === r.id)?.texto || r.id, ia: r.cumple, iaTono: ch.tono, conf: '', final: ch.texto, finalTono: ch.tono, incidencia: ch.tono === 'mal', motivo: r.motivo || '' });
+        filas.push({ num: '', pregunta: textoRegla(r.id), ia: r.cumple, iaTono: ch.tono, conf: '', final: ch.texto, finalTono: ch.tono, incidencia: ch.tono === 'mal', motivo: r.motivo || '' });
       }
     } else if (c.evaluado_at) {
       for (const s of sectoresParte(c)) {
@@ -185,7 +185,7 @@ export async function datosReporteStock(ctx, f, { imagenes = true, fechaLocal })
         filas.push({
           num: '', pregunta: c.clase === 'sectores_producto' ? `${s.sector}: posición del cartel` : s.sector,
           ia: c.clase === 'sectores_producto' ? s.posicion : (s.cartel === 'Si' ? 'Con cartel' : 'Sin cartel'), iaTono: 'neutro', conf: String(s.confianza ?? ''),
-          final: res.texto, finalTono: res.tono, incidencia: res.tono === 'mal', motivo: s.motivo || '', captura: await bajar(s.captura),
+          final: res.texto, finalTono: res.tono, incidencia: res.tono === 'mal', motivo: motivoSector(s), captura: await bajar(s.captura),
         });
       }
     }
@@ -226,7 +226,7 @@ export async function datosReporteStock(ctx, f, { imagenes = true, fechaLocal })
       { nombre: 'Productos OK', valor: `${cuantos('ok')} / ${conteos.length}`, color: cuantos('ok') === conteos.length ? '#10B981' : undefined, detalle: 'coinciden con lo esperado' },
       { nombre: 'Con alerta', valor: String(cuantos('mal')), color: cuantos('mal') ? '#EF4444' : '#10B981', detalle: 'cantidad o etiqueta distinta' },
       { nombre: 'Para revisar', valor: String(cuantos('medio') + sinEvaluar), color: cuantos('medio') + sinEvaluar ? '#F59E0B' : '#10B981', detalle: 'no se pudo confirmar' },
-      { nombre: 'Sectores a corregir', valor: `${sectoresMal} / ${sectores.length}`, color: sectoresMal ? '#EF4444' : undefined, detalle: 'cartel o productos' },
+      { nombre: 'Sectores a corregir', valor: `${sectoresMal} / ${sectores.length}`, color: sectoresMal ? '#EF4444' : undefined, detalle: 'cartel, remito o productos' },
     ],
     resumen,
     columnas: { pregunta: 'Qué se revisó', ia: 'IA', final: 'Resultado' },

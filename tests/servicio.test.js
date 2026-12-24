@@ -489,7 +489,7 @@ test('control de stock: SKUs y cantidad del panel, sectores con la posición del
 
   const p = await s.abrir(f.token);
   assert.equal(p.tomas.length, 4);
-  assert.match(p.tomas[0].mostrar[0], /^Butacas: el cartel/);
+  assert.match(p.tomas[0].mostrar[0], /^Butacas, en el depósito: el cartel/);
   assert.equal(p.tomas[3].nombre, 'SKU BUT-X1', 'sin nombre se muestra el SKU');
   const ident = await s.identificar({ token: f.token, dni: '30111222', selfie: selfieB64 });
   assert.ok(!JSON.stringify([p, ident]).includes('7351'), 'la cantidad esperada no llega a la tablet');
@@ -503,6 +503,11 @@ test('control de stock: SKUs y cantidad del panel, sectores con la posición del
   assert.match(porProducto.detalle.sectores[0].captura, /^CAP/);
   assert.equal(porProducto.detalle.sectores[1].captura, '', 'sin segundo no hay captura');
   assert.equal(Number(conteo.diferencia), 3 - 7351);
+
+  const antes = llamadasStock.length;
+  await assert.rejects(async () => s.reevaluar(await s.cargar(), f.id), /No hay tomas con error/);
+  assert.equal((await s.reevaluar(await s.cargar(), f.id, conteo.id)).evaluadas, 1, 'una parte se puede reevaluar aunque ya tenga resultado');
+  assert.equal(llamadasStock.length, antes + 1);
 
   await s.terminar(f.token);
   assert.equal(f.tomas_faltantes, partes[3].id);

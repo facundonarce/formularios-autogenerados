@@ -3,7 +3,7 @@
 //   POST /api/admin { accion: 'reenviar', formulario, cuando: 'ahora' | 'franja' }   (admin, responsable)
 //   POST /api/admin { accion: 'no_realizado', formulario }                            (admin, responsable)
 //   POST /api/admin { accion: 'revisar', respuesta, valor }                           (admin, responsable)
-//   POST /api/admin { accion: 'reevaluar', formulario }                               (admin, responsable)
+//   POST /api/admin { accion: 'reevaluar', formulario, toma? }                        (admin, responsable) — toma: una parte de un control de stock
 //   POST /api/admin { accion: 'reenviar_pendientes', formulario }                     (admin, responsable) — manda solo las tomas que faltaron
 //   POST /api/admin { accion: 'reporte_slack', formulario }                           (admin, responsable) — manda (o reenvía) el PDF
 //   POST /api/admin { accion: 'cruce', formulario, coincide }                         (admin)
@@ -43,7 +43,7 @@ export default manejar(async (req, res) => {
       return json(res, 200, await enviarReporteManual(ctx, b.formulario, usuario));
     case 'reevaluar':
       exigirRol(usuario, 'admin', 'responsable');
-      return json(res, 200, await reevaluar(ctx, b.formulario));
+      return json(res, 200, await reevaluar(ctx, b.formulario, b.toma));
     case 'cruce':
       exigirRol(usuario, 'admin');
       return json(res, 200, await registrarCruce(ctx, b.formulario, !!b.coincide, usuario));

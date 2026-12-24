@@ -562,12 +562,13 @@ export async function evaluarTomaPendiente(formId, toma) {
 }
 
 // Vuelve a evaluar con IA las tomas de un formulario que quedaron con error o colgadas (botón del panel).
+// En un control de stock se puede pedir una parte puntual (toma), aunque ya esté evaluada: el resultado nuevo reemplaza al anterior.
 // Corta a los ~45 s para no pasarse del límite de la función; lo que falte se puede volver a intentar.
-export async function reevaluar(ctx, formId) {
+export async function reevaluar(ctx, formId, toma) {
   const f = ctx.formularios.find((x) => x.id === formId);
   if (!f) throw error(404, 'Formulario no encontrado');
   const grupos = agrupar(ctx.evidencias.filter((e) => e.formulario_id === f.id))
-    .filter((g) => g.evs.some((e) => e.error || colgada(e)));
+    .filter((g) => (toma && esStock(f) ? g.toma === toma && !g.evs.every((e) => sinEvaluar(e) && !colgada(e)) : g.evs.some((e) => e.error || colgada(e))));
   if (!grupos.length) throw error(400, 'No hay tomas con error para reevaluar');
   const inicio = Date.now();
   let ok = 0;

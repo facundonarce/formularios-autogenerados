@@ -53,6 +53,10 @@ se cargan hasta 3 SKUs con su cantidad esperada (`max_productos_stock`) y se eli
 2. **Sectores por estado:** cartel y lo que hay en cada uno.
 3. **Conteo, uno por SKU:** todas las unidades juntas y después la etiqueta de cada una.
 
+Los sectores se filman en el depósito. Es incidencia filmar en otro lugar, un cartel que falta o que no está fijo y visible,
+y, en Reservas, un producto sin su remito pegado. En el conteo la IA lista las cajas bajadas y se cuentan las que tienen la
+etiqueta leída, para no sumar las que quedan alrededor. Desde el panel se puede reevaluar cada parte con los mismos videos.
+
 La cantidad esperada no va a la tablet ni al prompt de la IA. El resultado es OK, alerta (falta, sobra u otra etiqueta) o para revisar.
 Cada parte es una fila de la pestaña Conteos. Reglas en `shared/stock.js`, servicio en `api/_lib/stock.js`.
 

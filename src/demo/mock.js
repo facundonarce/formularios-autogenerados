@@ -121,20 +121,20 @@ export function generarDemo(ahora = new Date()) {
     evidencias.push({ id: id('E'), formulario_id: fs.id, toma: c.id, url: '', segundos: 40, creado_at: fs.completado_at, evaluado_at: fs.completado_at });
   };
   parte({ clase: 'sectores_producto', detalle: { sectores: [
-    { sector: 'Butacas', cartel: 'Si', posicion: 'Arriba', corresponde: 'Si', motivo: 'Cartel "Butacas" colgado arriba de dos pilas de butacas', confianza: 92 },
-    { sector: 'Cochecitos', cartel: 'Si', posicion: 'Izquierda', corresponde: 'Si', motivo: 'Cartel "Cochecitos" en la pared, a la izquierda de la estantería', confianza: 88 },
-    { sector: 'Lactancia', cartel: 'Si', posicion: 'Abajo', corresponde: 'No', motivo: 'Hay cajas de mochilas mezcladas con sacaleches', confianza: 80 },
+    { sector: 'Butacas', en_deposito: 'Si', cartel: 'Si', colocado: 'Si', posicion: 'Arriba', corresponde: 'Si', motivo: 'Cartel "Butacas" colgado arriba de dos pilas de butacas', confianza: 92 },
+    { sector: 'Cochecitos', en_deposito: 'Si', cartel: 'Si', colocado: 'Si', posicion: 'Izquierda', corresponde: 'Si', motivo: 'Cartel "Cochecitos" en la pared, a la izquierda de la estantería', confianza: 88 },
+    { sector: 'Lactancia', en_deposito: 'Si', cartel: 'Si', colocado: 'Si', posicion: 'Abajo', corresponde: 'No', motivo: 'Hay cajas de mochilas mezcladas con sacaleches', confianza: 80 },
   ] } });
   parte({ clase: 'sectores_estado', detalle: { sectores: [
-    { sector: 'Esperando partes', cartel: 'Si', corresponde: 'Si', motivo: 'Cartel legible; dos cochecitos abiertos en el sector', confianza: 85 },
+    { sector: 'Esperando partes', en_deposito: 'Si', cartel: 'Si', colocado: 'No', corresponde: 'Si', motivo: 'Cartel apoyado sobre una caja, sin pegar; dos cochecitos abiertos en el sector', confianza: 85 },
     { sector: 'Outlet', cartel: 'Si', corresponde: 'Si', motivo: 'Cartel legible; el sector está vacío', confianza: 90 },
-    { sector: 'Reservas', cartel: 'No', corresponde: 'No', motivo: 'No se mostró el cartel de Reservas', confianza: 78 },
+    { sector: 'Reservas', en_deposito: 'Si', cartel: 'Si', colocado: 'No', corresponde: 'Si', remito: 'No', motivo: 'Cartel caído detrás de un pallet; una butaca no tiene remito pegado', confianza: 78 },
   ] } });
-  [['BEV-V3-NM', 'Cochecito Beverly V3 Negro melange', 5, 5, 5], ['BUT-X1-GR', 'Butaca X1 Gris', 3, 2, 2], ['CUN-Z-BL', 'Cuna Z Blanca', 4, 4, 3]]
+  [['BEV-V3-NM', 'Cochecito Beverly V3 Negro melange', 5, 5, 5], ['BUT-X1-GR', 'Butaca X1 Gris', 3, 2, 2], ['CUN-Z-BL', 'Cuna Z Blanca', 4, 4, 4]]
     .forEach(([sku, producto, esperadas, contado, leidas]) => parte({
       clase: 'conteo', sku, producto, stock_sistema: esperadas, contado, diferencia: contado - esperadas, etiqueta_coincide: 'SI',
-      reglas: [{ id: 'juntos', cumple: 'Si', motivo: `Se ven ${contado} cajas juntas en el piso` }, { id: 'etiquetas', cumple: leidas < contado ? 'No' : 'Si', motivo: `Se enfocaron ${leidas} etiquetas` }],
-      motivo: `${contado} cajas juntas; se leen ${leidas} etiquetas ${sku}`, confianza: 85, detalle: { etiquetas_leidas: leidas, codigos: [sku] },
+      reglas: [{ id: 'juntos', cumple: 'Si', motivo: 'Las cajas se ven juntas en el piso' }, { id: 'etiquetas', cumple: sku === 'CUN-Z-BL' ? 'No' : 'Si', motivo: `Etiquetas leídas: ${leidas}.${sku === 'CUN-Z-BL' ? ' Cajas que parecen bajadas y sin etiqueta leída: 1; no se cuentan.' : ''}` }],
+      motivo: `Cajas juntas en el piso, con etiqueta ${sku}`, confianza: 85, detalle: { etiquetas_leidas: leidas, sin_leer: sku === 'CUN-Z-BL' ? 1 : 0, codigos: [sku] },
     }));
   fs.tomas = conteos.map((c) => c.id).join(',');
   formularios.push(fs);
