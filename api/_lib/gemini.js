@@ -1,6 +1,6 @@
 // Agente evaluador: manda el video de una toma a Gemini con las preguntas que cubre
 // y recibe una respuesta por pregunta, con confianza, motivo y segundo del video.
-import { POSICIONES, POSICION_NO_DEFINIDA, SECTOR_RESERVAS, cajaEnL, resumirCajas } from '../../shared/stock.js';
+import { POSICIONES, POSICION_NO_DEFINIDA, SECTOR_RESERVAS, cajaEnL, elegirLectura, resumirCajas } from '../../shared/stock.js';
 
 const BASE = 'https://generativelanguage.googleapis.com';
 // GEMINI_MODEL puede tener varios modelos separados por coma: si el primero está saturado se prueba el siguiente.
@@ -222,15 +222,31 @@ const SCHEMA_STOCK = {
 // Para leer las etiquetas la IA mira más cuadros por segundo y con más detalle que en el resto de las tomas.
 const LECTURA = { fps: 3, resolucion: 'MEDIA_RESOLUTION_HIGH' };
 
+// Una sola lectura puede saltearse una etiqueta: se hacen varias a la vez, sin saber entre ellas, y vale la cantidad que más se repite.
+const LECTURAS = 3;
+
 // archivos: [{ bytes, mime }] con los videos del producto. Devuelve el conteo con todas las reglas respondidas.
 export async function contarStock({ archivos, conteo, tienda, reglas, duraciones = [], lectura = LECTURA }) {
   const key = claveGemini();
+  const prompt = armarPromptStock({ conteo, tienda, reglas, cantidad: archivos.length, duraciones });
   const partes = await partesDe(archivos, key, lectura);
-  const out = await generar(partes, armarPromptStock({ conteo, tienda, reglas, cantidad: archivos.length, duraciones }), SCHEMA_STOCK, key, lectura);
-  // Sin la lista no hay conteo: se reintenta, en lugar de guardar 0 y dar una alerta falsa.
-  if (!Array.isArray(out.cajas)) throw new Error('Gemini: respuesta sin conteo');
+  const leer = async (conDetalle) => {
+    const r = conDetalle
+      ? await generar(partes, prompt, SCHEMA_STOCK, key, lectura)
+      : await generar(partes.map(({ video_metadata, ...p }) => p), prompt, SCHEMA_STOCK, key);
+    // Sin la lista no hay conteo: se reintenta, en lugar de guardar 0 y dar una alerta falsa.
+    if (!Array.isArray(r.cajas)) throw new Error('Gemini: respuesta sin conteo');
+    return { out: r, ...resumirCajas(r.cajas) };
+  };
+  const intentos = await Promise.allSettled(Array.from({ length: LECTURAS }, () => leer(true)));
+  const buenas = intentos.filter((x) => x.status === 'fulfilled').map((x) => x.value);
+  if (!buenas.length) {
+    console.error('Conteo con detalle', intentos[0].reason?.message);
+    buenas.push(await leer(false)); // por si el modelo configurado no acepta estas opciones
+  }
+  const { out, regla, ...totales } = elegirLectura(buenas);
+  if (new Set(totales.lecturas).size > 1) regla.motivo += ` Cantidades en las lecturas del video: ${totales.lecturas.join(', ')}.`;
   const porId = Object.fromEntries((out.reglas || []).map((r) => [r.id, r]));
-  const { regla, ...totales } = resumirCajas(out.cajas);
   out.reglas = [...reglas.map((r) => porId[r.id] || { id: r.id, cumple: 'No se puede relevar', motivo: 'Sin respuesta del modelo' }), regla];
   return { ...out, ...totales };
 }

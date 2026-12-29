@@ -41,6 +41,9 @@ test('alertas del conteo', () => {
   assert.equal(resultadoConteo(c).texto, 'OK');
   assert.equal(resultadoConteo({ ...c, diferencia: '-2' }).texto, 'Faltan 2');
   assert.equal(resultadoConteo({ ...c, diferencia: '1' }).texto, 'Sobran 1');
+  const tres = { ...c, contado: '3', diferencia: '-1' };
+  assert.equal(resultadoConteo({ ...tres, detalle: { etiquetas_leidas: 3, sin_leer: 1 } }).texto, 'Revisar', 'la que falta puede ser la que se ve sin etiqueta leída');
+  assert.equal(resultadoConteo({ ...tres, diferencia: '-2', detalle: { etiquetas_leidas: 3, sin_leer: 1 } }).texto, 'Faltan 2');
   assert.equal(resultadoConteo({ ...c, etiqueta_coincide: 'NO' }).tono, 'mal');
   assert.equal(resultadoConteo({ ...c, detalle: { etiquetas_leidas: 3 } }).texto, 'Revisar');
   assert.equal(resultadoConteo({ ...c, detalle: { etiquetas_leidas: 4, sin_leer: 1 } }).texto, 'Revisar');
@@ -76,6 +79,34 @@ test('los tramos de una caja en L no cuentan como cajas sin etiqueta', async () 
   assert.doesNotMatch(prompt('BT0181-RV'), /este producto tiene forma de L/);
   assert.equal(skuAparte(conteo), '', 'el SKU no se repite si ya está en el nombre');
   assert.equal(skuAparte({ sku: 'A1', producto: 'Beverly' }), 'A1');
+});
+
+test('varias lecturas: vale la cantidad que más se repite, y sin acuerdo queda para revisar', async () => {
+  const caja = (leida) => ({ ubicacion: 'x', etiqueta_leida: leida, codigo: 'A', es_del_producto: leida, caja_completa: true });
+  const original = globalThis.fetch;
+  process.env.GEMINI_API_KEY = 'x';
+  const pedidos = [];
+  const contar = async (respuestas) => {
+    let i = 0;
+    globalThis.fetch = async (_u, o) => {
+      pedidos.push(JSON.parse(o.body));
+      const cajas = respuestas[i++];
+      if (!cajas) return { ok: false, status: 400, json: async () => ({ error: { message: 'mal' } }) };
+      return { ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: JSON.stringify({ cajas, reglas: [], motivo: '', confianza: 95, segundo: 1 }) }] } }] }) };
+    };
+    return contarStock({ archivos, conteo: { sku: 'A' }, tienda, reglas: REGLAS_STOCK });
+  };
+  const n = (leidas, sin = 0) => [...Array(leidas).fill(caja(true)), ...Array(sin).fill(caja(false))];
+  const alerta = (r) => resultadoConteo({ contado: r.contado, diferencia: r.contado - 4, etiqueta_coincide: 'SI', confianza: 95, detalle: r }).texto;
+  try {
+    const r = await contar([n(3, 1), n(4), n(4)]);
+    assert.deepEqual([r.contado, r.lecturas, alerta(r)], [4, [3, 4, 4], 'OK']);
+    assert.equal(alerta(await contar([n(3), n(3), n(4)])), 'Faltan 1');
+    assert.equal(alerta(await contar([n(2), n(3), n(4)])), 'Revisar', 'tres lecturas distintas');
+    assert.equal(alerta(await contar([n(4), null, n(4)])), 'OK', 'una lectura con error no frena el conteo');
+    await assert.rejects(() => contar([null, null, null]), /mal/);
+    assert.equal(pedidos[0].contents[0].parts[0].video_metadata.fps, 3);
+  } finally { globalThis.fetch = original; delete process.env.GEMINI_API_KEY; }
 });
 
 test('sectores: depósito, cartel bien colocado y remito en Reservas', async () => {

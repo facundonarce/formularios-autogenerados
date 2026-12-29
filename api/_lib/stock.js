@@ -114,7 +114,7 @@ async function resultadoIA(c, archivos, tienda, duraciones, nombre) {
     return {
       contado: r.contado, diferencia: r.contado - Number(c.stock_sistema), etiqueta_coincide: r.etiqueta_coincide ? 'SI' : 'NO',
       reglas: r.reglas, motivo: r.motivo, confianza: r.confianza, segundo: Number(r.segundo) >= 0 ? Math.round(Number(r.segundo)) : -1,
-      captura: await capturar(archivos, r, nombre), detalle: { etiquetas_leidas: r.etiquetas_leidas, sin_leer: r.sin_leer, codigos: r.codigos, cajas: r.cajas },
+      captura: await capturar(archivos, r, nombre), detalle: { etiquetas_leidas: r.etiquetas_leidas, sin_leer: r.sin_leer, lecturas: r.lecturas, acuerdo: r.acuerdo, codigos: r.codigos, cajas: r.cajas },
     };
   }
   const evaluados = await evaluarSectores({ archivos, clase: c.clase, sectores: sectoresParte(c).map((s) => s.sector), tienda, duraciones });

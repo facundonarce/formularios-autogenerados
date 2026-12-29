@@ -92,12 +92,24 @@ export function resumirCajas(cajas) {
   };
 }
 
-// Compara lo que contó la IA con la cantidad esperada. "Revisar": la cantidad da bien, pero el video no alcanza para confirmarlo.
+// De varias lecturas del mismo video, la de la cantidad que más se repite. A igual cantidad, la que dejó menos cajas sin leer.
+// La cantidad esperada no participa. "acuerdo": al menos dos lecturas dieron lo mismo (o hubo una sola).
+export function elegirLectura(lecturas) {
+  const veces = (l) => lecturas.filter((x) => x.contado === l.contado).length;
+  const [mejor] = [...lecturas].sort((a, b) => veces(b) - veces(a) || a.sin_leer - b.sin_leer || b.contado - a.contado);
+  return { ...mejor, lecturas: lecturas.map((l) => l.contado), acuerdo: lecturas.length === 1 || veces(mejor) > 1 };
+}
+
+// Compara lo que contó la IA con la cantidad esperada. "Revisar": el video no alcanza para confirmar la cantidad.
+// Si se ven cajas sin etiqueta leída que cubren la diferencia, no se afirma un faltante: puede ser una etiqueta que la IA no leyó.
 export function resultadoConteo(c, umbral = 70) {
   const dif = Number(c.diferencia) || 0;
   const leidas = Number(c.detalle?.etiquetas_leidas) || 0;
+  const sinLeer = Number(c.detalle?.sin_leer) || 0;
+  if (c.detalle?.acuerdo === false) return { tono: 'medio', texto: 'Revisar' };
+  if (dif < 0 && sinLeer >= -dif) return { tono: 'medio', texto: 'Revisar' };
   if (dif) return { tono: 'mal', texto: dif < 0 ? `Faltan ${-dif}` : `Sobran ${dif}` };
   if (c.etiqueta_coincide !== 'SI') return { tono: 'mal', texto: 'Otra etiqueta' };
-  if (Number(c.confianza) < Number(umbral) || leidas < Number(c.contado) || Number(c.detalle?.sin_leer) > 0) return { tono: 'medio', texto: 'Revisar' };
+  if (Number(c.confianza) < Number(umbral) || leidas < Number(c.contado) || sinLeer > 0) return { tono: 'medio', texto: 'Revisar' };
   return { tono: 'ok', texto: 'OK' };
 }
