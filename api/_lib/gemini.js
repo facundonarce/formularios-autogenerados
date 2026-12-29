@@ -97,24 +97,26 @@ async function subirArchivo(bytes, mime, key) {
 
 // Arma las partes de la request: si todos los archivos entran en el límite van en la misma request;
 // si no, cada uno se sube aparte a Gemini. Si hay varios, cada uno va precedido por "Video 1:", "Video 2:", etc.
-async function partesDe(lista, key) {
+// fps: cuadros por segundo que mira la IA (por defecto Gemini mira 1).
+async function partesDe(lista, key, { fps } = {}) {
   const total = lista.reduce((s, v) => s + v.bytes.byteLength, 0);
   const partes = [];
   for (const [i, v] of lista.entries()) {
     const tipo = (v.mime || 'video/webm').split(';')[0];
     if (lista.length > 1) partes.push({ text: `Video ${i + 1}:` });
-    partes.push(total <= INLINE_MAX
+    const parte = total <= INLINE_MAX
       ? { inline_data: { mime_type: tipo, data: Buffer.from(v.bytes).toString('base64') } }
-      : await subirArchivo(v.bytes, tipo, key));
+      : await subirArchivo(v.bytes, tipo, key);
+    partes.push(fps ? { ...parte, video_metadata: { fps } } : parte);
   }
   return partes;
 }
 
 // Llama a Gemini con reintentos: hasta 3 intentos por modelo con espera creciente si está saturado.
-async function generar(partes, prompt, schema, key) {
+async function generar(partes, prompt, schema, key, { resolucion } = {}) {
   const body = JSON.stringify({
     contents: [{ role: 'user', parts: [...partes, { text: prompt }] }],
-    generationConfig: { temperature: 0.1, responseMimeType: 'application/json', responseSchema: schema },
+    generationConfig: { temperature: 0.1, responseMimeType: 'application/json', responseSchema: schema, ...(resolucion ? { mediaResolution: resolucion } : {}) },
   });
   let data;
   let ultimoError = '';
@@ -175,7 +177,7 @@ Qué tenés que hacer:
 1) "cajas": la lista de las cajas bajadas para el conteo, un elemento por caja. Son las que están apoyadas directamente en el piso, en el grupo que se armó para contar, y las que el encargado recorre enfocando su etiqueta. No incluyas las que están sobre pallets, apiladas, en estanterías o al fondo o a los costados del grupo.
    Armala siguiendo el recorrido de las etiquetas, caja por caja. Si la cámara vuelve a una caja que ya está en la lista${cantidad > 1 ? ', también en otro video,' : ''} no la agregues de nuevo: fijate en su lugar dentro del grupo. Para cada caja:
    - "ubicacion": dónde está dentro del grupo (por ejemplo "adelante a la izquierda").
-   - "etiqueta_leida": true solo si la cámara enfocó la etiqueta de esa caja y se llega a leer.
+   - "etiqueta_leida": true si en algún momento del video se llega a leer la etiqueta de esa caja, aunque esté al revés, de costado o se vea solo unos instantes. Antes de poner false, buscala en todo el video, también en las cajas de más abajo y de más arriba.
    - "codigo": el código que dice su etiqueta, tal como figura (vacío si no se leyó).
    - "es_del_producto": true si su etiqueta corresponde a este SKU o producto y color. Si no se leyó, false.
    Después volvé a la imagen donde se ven todas juntas y agregá las que estén en el piso, dentro del grupo, y no se hayan enfocado, con "etiqueta_leida" en false. Ante la duda de si una caja es del grupo o del resto del depósito, no la agregues.
@@ -217,11 +219,14 @@ const SCHEMA_STOCK = {
   required: ['cajas', 'reglas', 'motivo', 'confianza', 'segundo'],
 };
 
+// Para leer las etiquetas la IA mira más cuadros por segundo y con más detalle que en el resto de las tomas.
+const LECTURA = { fps: 3, resolucion: 'MEDIA_RESOLUTION_HIGH' };
+
 // archivos: [{ bytes, mime }] con los videos del producto. Devuelve el conteo con todas las reglas respondidas.
-export async function contarStock({ archivos, conteo, tienda, reglas, duraciones = [] }) {
+export async function contarStock({ archivos, conteo, tienda, reglas, duraciones = [], lectura = LECTURA }) {
   const key = claveGemini();
-  const partes = await partesDe(archivos, key);
-  const out = await generar(partes, armarPromptStock({ conteo, tienda, reglas, cantidad: archivos.length, duraciones }), SCHEMA_STOCK, key);
+  const partes = await partesDe(archivos, key, lectura);
+  const out = await generar(partes, armarPromptStock({ conteo, tienda, reglas, cantidad: archivos.length, duraciones }), SCHEMA_STOCK, key, lectura);
   // Sin la lista no hay conteo: se reintenta, en lugar de guardar 0 y dar una alerta falsa.
   if (!Array.isArray(out.cajas)) throw new Error('Gemini: respuesta sin conteo');
   const porId = Object.fromEntries((out.reglas || []).map((r) => [r.id, r]));
