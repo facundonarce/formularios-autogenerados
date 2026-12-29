@@ -65,6 +65,8 @@ async function accionDemo(b) {
     db.formularios.push(nuevo);
     return { ok: true, id: nuevo.id };
   }
+  if (b.accion === 'cancelar_control') { f.estado = 'cancelado'; return { ok: true }; }
+  if (b.accion === 'reenviar_control') return { ok: true, link: `${location.origin}${location.pathname}?stock=1#/conteo/demo` };
   if (b.accion === 'no_realizado') { f.estado = 'no_realizado'; return { ok: true }; }
   if (b.accion === 'revisar') {
     const r = db.respuestas.find((x) => x.id === b.respuesta);

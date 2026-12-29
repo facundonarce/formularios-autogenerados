@@ -512,7 +512,7 @@ test('control de stock: SKUs y cantidad del panel, sectores con la posición del
   await s.terminar(f.token);
   assert.equal(f.tomas_faltantes, partes[3].id);
   assert.equal(f.cruce_camaras, 'NO');
-  await assert.rejects(async () => s.reenviarPendientes(await s.cargar(), f.id, admin, 'https://x'), /no se reenvía/);
+  await assert.rejects(async () => s.reenviarPendientes(await s.cargar(), f.id, admin, 'https://x'), /se vuelve a enviar desde Control de stock/);
   const { pdf, titulo, resumen } = await s.pdfDeFormulario(await s.cargar(), f.id);
   assert.equal(titulo, `Control de stock - ${tienda.nombre}`);
   assert.ok(pdf.length > 1000);
@@ -522,4 +522,42 @@ test('control de stock: SKUs y cantidad del panel, sectores con la posición del
   assert.match(resumen, /Sectores a corregir: 1 de 3/);
   const ds = s.dataset(await s.cargar());
   assert.equal(ds.conteos.find((c) => c.id === partes[0].id).detalle.sectores.length, 2);
+});
+
+test('control de stock: vencido no bloquea, se vuelve a enviar y se cancela desde el panel', async () => {
+  const tienda = db.Tiendas[1];
+  const { crearControlStock } = await import('../api/_lib/stock.js');
+  const pedido = { productos: [{ sku: 'BT016', nombre: 'Dublin', cantidad: 6 }], sectoresProducto: ['Cunas'], sectoresEstado: ['Reservas'] };
+  const a = await crearControlStock(await s.cargar(), tienda.id, admin, 'https://x', pedido);
+  const fa = db.Formularios.find((x) => x.id === a.id);
+  const min = (n) => new Date(Date.now() - n * 60000).toISOString();
+
+  fa.enviado_at = min(10);
+  await s.cerrarVencidos(await s.cargar());
+  assert.equal(fa.estado, 'enviado', 'todavía tiene tiempo');
+  await assert.rejects(async () => s.reenviarControl(await s.cargar(), a.id, admin, 'https://x'), /cancelado o vencido/);
+
+  fa.enviado_at = min(16);
+  const ctx = await s.cargar();
+  assert.deepEqual((await s.cerrarVencidos(ctx)).acciones, [`Vencido ${a.id}`]);
+  assert.deepEqual([fa.estado, fa.token], ['vencido', '']);
+  const b = await s.reenviarControl(ctx, a.id, admin, 'https://x');
+  const fb = db.Formularios.find((x) => x.id === b.id);
+  const partes = db.Conteos.filter((c) => c.formulario_id === b.id);
+  assert.deepEqual(partes.map((c) => c.clase), ['sectores_producto', 'sectores_estado', 'conteo']);
+  assert.deepEqual([partes[2].sku, partes[2].producto, partes[2].stock_sistema, partes[2].contado], ['BT016', 'Dublin', 6, undefined]);
+
+  await assert.rejects(async () => crearControlStock(await s.cargar(), tienda.id, admin, 'https://x', pedido), /en curso/);
+  const token = fb.token;
+  await s.cancelarControl(await s.cargar(), b.id, admin);
+  assert.equal(fb.estado, 'cancelado');
+  await assert.rejects(() => s.abrir(token), /no es válido/);
+  await assert.rejects(async () => s.cancelarControl(await s.cargar(), b.id, admin), /ya no está en curso/);
+
+  // Se abrió, se identificaron y lo dejaron por la mitad: se cierra con lo grabado y tampoco bloquea.
+  const c = await crearControlStock(await s.cargar(), tienda.id, admin, 'https://x', pedido);
+  const fc = db.Formularios.find((x) => x.id === c.id);
+  Object.assign(fc, { estado: 'abierto', abierto_at: min(45), iniciado_at: min(40) });
+  assert.deepEqual((await s.cerrarVencidos(await s.cargar())).cerrados, [c.id]);
+  assert.equal(fc.estado, 'completado');
 });

@@ -1,26 +1,46 @@
 // Control de stock: formulario aparte de la auditoría. Se cargan los SKUs y la cantidad esperada, se manda el link a mano
 // y la IA cuenta cada producto en el video y ubica los carteles de los sectores.
 import { useEffect, useState } from 'react';
-import { Boxes, Download, Send, Sparkles, Image as ImageIcon } from 'lucide-react';
+import { Boxes, Download, Send, Sparkles, RotateCcw, XCircle, Image as ImageIcon } from 'lucide-react';
 import { useDatos } from '../lib/datos.jsx';
 import { api } from '../lib/api.js';
-import { Card, CardTitle, Tabla, Boton, Badge, Guion, Drawer, LinkCopiable, Aviso } from '../components/ui.jsx';
+import { Card, CardTitle, Tabla, Boton, Badge, Guion, Drawer, LinkCopiable, Aviso, Modal } from '../components/ui.jsx';
 import GenerarControl from '../components/GenerarControl.jsx';
 import { fechaHora, TONO_ESTADO, nombreEstado } from '../lib/format.js';
 import { textoRegla as nombreRegla, motivoSector, esConteo, claseDe, nombreParte, resultadoConteo, resultadoSector, sectoresParte } from '../../shared/stock.js';
 
 export default function Stock() {
-  const { data, d } = useDatos();
+  const { data, d, accion } = useDatos();
   const [sel, setSel] = useState(null);
+  const [cancelar, setCancelar] = useState(null); // control a confirmar
+  const [ocupado, setOcupado] = useState(null); // id del control
+  const [msg, setMsg] = useState(null);
   const puede = ['admin', 'responsable'].includes(data.usuario?.rol);
+
+  async function hacer(f, cual) {
+    setOcupado(f.id); setMsg(null);
+    try {
+      const r = await accion({ accion: cual, formulario: f.id });
+      setMsg(cual === 'cancelar_control'
+        ? { tono: 'ok', texto: `Control de ${f.tienda.nombre} cancelado: el link ya no funciona. Podés mandarle otro.` }
+        : { tono: 'ok', texto: `Control enviado de nuevo a ${f.tienda.nombre}, con los mismos SKUs y sectores. Aparece en la tablet de la tienda o mandá este link:`, link: r.link });
+    } catch (e) { setMsg({ tono: 'mal', texto: e.message }); } finally { setOcupado(null); setCancelar(null); }
+  }
 
   const columnasControles = [
     { key: 'tienda', titulo: 'Tienda', valor: (f) => f.tienda.nombre, render: (f) => <div><div className="font-semibold text-tx">{f.tienda.nombre}</div><div className="text-[10px] text-muted">{f.id}</div></div> },
     { key: 'fechaRef', titulo: 'Enviado (local)', valor: (f) => f.fechaRef, render: (f) => <span className="tabular-nums">{fechaHora(f.fechaRef, f.tienda.timezone)}</span> },
     { key: 'estado', titulo: 'Estado', render: (f) => <Badge tono={TONO_ESTADO[f.estado]}>{nombreEstado(f.estado)}</Badge> },
     { key: 'productos', titulo: 'Productos', num: true, valor: (f) => f.contar, render: (f) => `${f.evaluados} / ${f.contar}` },
-    { key: 'alertas', titulo: 'Alertas', num: true, render: (f) => (f.evaluados ? <span className={f.alertas ? 'text-mal font-bold' : 'text-ok font-bold'}>{f.alertas}</span> : <Guion />) },
-    { key: 'revisar', titulo: 'Para revisar', num: true, render: (f) => (f.evaluados ? f.revisar : <Guion />) },
+    { key: 'alertas', titulo: 'Alertas', num: true, render: (f) => (f.evaluados ? <><span className={f.alertas ? 'text-mal font-bold' : 'text-ok font-bold'}>{f.alertas}</span>{f.revisar > 0 && <div className="text-[10px] text-muted">{f.revisar} para revisar</div>}</> : <Guion />) },
+    {
+      key: 'acciones', titulo: '', render: (f) => (
+        <div className="flex justify-end" onClick={(e) => e.stopPropagation()}>
+          {['enviado', 'abierto'].includes(f.estado) && <Boton variante="peligro" icon={XCircle} disabled={!puede || !!ocupado} onClick={() => setCancelar(f)}>Cancelar</Boton>}
+          {['cancelado', 'vencido', 'no_realizado'].includes(f.estado) && <Boton icon={RotateCcw} disabled={!puede || !!ocupado} cargando={ocupado === f.id} onClick={() => hacer(f, 'reenviar_control')}>Volver a enviar</Boton>}
+        </div>
+      ),
+    },
   ];
   const controles = [...d.controlesStock].sort((a, b) => String(b.fechaRef).localeCompare(a.fechaRef));
 
@@ -28,9 +48,25 @@ export default function Stock() {
     <div className="grid lg:grid-cols-3 gap-4 items-start">
       <Card className="lg:col-span-2">
         <CardTitle icon={Boxes}>Controles de stock</CardTitle>
+        {msg && <div className="mb-3 space-y-2"><Aviso tono={msg.tono}>{msg.texto}</Aviso>{msg.link && <LinkCopiable url={msg.link} />}</div>}
         <Tabla columnas={columnasControles} filas={controles} onFila={setSel} vacio="Todavía no se mandó ningún control de stock." />
       </Card>
       <GenerarControl />
+      <Modal abierto={!!cancelar} onCerrar={() => setCancelar(null)} titulo="Cancelar control de stock">
+        {cancelar && (
+          <div className="space-y-4">
+            <p className="text-xs text-tx2">
+              {cancelar.estado === 'abierto'
+                ? `${cancelar.tienda.nombre} ya lo abrió. Si lo cancelás, no va a poder seguir grabando y lo que falta se pierde.`
+                : `El link que recibió ${cancelar.tienda.nombre} deja de funcionar.`} No se puede deshacer, pero después podés mandarle otro.
+            </p>
+            <div className="flex justify-end gap-2">
+              <Boton onClick={() => setCancelar(null)}>Volver</Boton>
+              <Boton variante="peligro" cargando={!!ocupado} onClick={() => hacer(cancelar, 'cancelar_control')}>Cancelar control</Boton>
+            </div>
+          </div>
+        )}
+      </Modal>
       {sel && <DetalleControl control={d.controlesStock.find((c) => c.id === sel.id)} puede={puede} umbral={data.config.umbral_confianza} onCerrar={() => setSel(null)} />}
     </div>
   );

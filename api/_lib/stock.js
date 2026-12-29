@@ -22,6 +22,17 @@ const parteDe = (ctx, id) => {
   return c && { ...c, detalle: parseJson(c.detalle, {}) };
 };
 
+// Lo que se pidió en un control, en el formato que recibe crearControlStock (para volver a enviarlo).
+export function partesDe(ctx, f) {
+  const partes = String(f.tomas).split(',').filter(Boolean).map((id) => parteDe(ctx, id)).filter(Boolean);
+  const sectores = (clase) => partes.filter((c) => c.clase === clase).flatMap(sectoresParte).map((s) => s.sector);
+  return {
+    productos: partes.filter(esConteo).map((c) => ({ sku: c.sku, nombre: c.producto, cantidad: c.stock_sistema })),
+    sectoresProducto: sectores('sectores_producto'),
+    sectoresEstado: sectores('sectores_estado'),
+  };
+}
+
 /* ---------------- Envío ---------------- */
 
 // Los SKUs a contar vienen del panel: [{ sku, nombre, cantidad }].

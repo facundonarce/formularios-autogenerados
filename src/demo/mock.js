@@ -138,6 +138,8 @@ export function generarDemo(ahora = new Date()) {
     }));
   fs.tomas = conteos.map((c) => c.id).join(',');
   formularios.push(fs);
+  const enCurso = { ...fs, estado: 'enviado', enviado_at: new Date(ahora - 3 * 60000).toISOString(), iniciado_at: '', completado_at: '', dni: '', tomas: '' };
+  formularios.push({ ...enCurso, id: 'S-DEMO-3', tienda_id: tiendas[1].id }, { ...enCurso, id: 'S-DEMO-4', tienda_id: tiendas[2].id, estado: 'vencido' });
 
   return {
     config: CONFIG_DEFAULT,

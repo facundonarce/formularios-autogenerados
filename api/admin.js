@@ -9,9 +9,12 @@
 //   POST /api/admin { accion: 'cruce', formulario, coincide }                         (admin)
 //   POST /api/admin { accion: 'programar_ahora', tienda, tipo }                       (admin) — prueba manual
 //   POST /api/admin { accion: 'control_stock', tienda, productos: [{ sku, nombre, cantidad }], sectores_producto, sectores_estado } (admin, responsable) — arma el control y devuelve el link
+//   POST /api/admin { accion: 'cancelar_control', formulario }                        (admin, responsable) — cancela un control de stock en curso
+//   POST /api/admin { accion: 'reenviar_control', formulario }                        (admin, responsable) — manda de nuevo uno cancelado o vencido
+import { waitUntil } from '@vercel/functions';
 import { json, bodyDe, manejar, error, appUrl } from './_lib/http.js';
 import { usuarioDesde, exigirRol } from './_lib/auth.js';
-import { cargar, dataset, reenviar, marcarNoRealizado, revisar, registrarCruce, nuevoFormulario, despachar, reevaluar, enviarReporteManual, reenviarPendientes } from './_lib/servicio.js';
+import { cargar, dataset, reenviar, marcarNoRealizado, revisar, registrarCruce, nuevoFormulario, despachar, reevaluar, enviarReporteManual, enviarReporteSiCorresponde, reenviarPendientes, cerrarVencidos, cancelarControl, reenviarControl } from './_lib/servicio.js';
 import { agregarFilas, leerTablas } from './_lib/sheets.js';
 import { crearControlStock } from './_lib/stock.js';
 
@@ -20,6 +23,10 @@ const lista = (v) => (Array.isArray(v) ? v : []);
 export default manejar(async (req, res) => {
   const ctx = await cargar();
   const usuario = await usuarioDesde(req, ctx.usuarios);
+
+  // Lo que se quedó sin tiempo se vence o se cierra acá, sin esperar a la tarea programada.
+  const { cerrados } = await cerrarVencidos(ctx);
+  for (const id of cerrados) waitUntil(enviarReporteSiCorresponde(id).catch((e) => console.error('Reporte', id, e.message)));
 
   if (req.method === 'GET') return json(res, 200, { ...dataset(ctx, appUrl(req)), usuario });
   if (req.method !== 'POST') throw error(405, 'Método no permitido');
@@ -62,6 +69,12 @@ export default manejar(async (req, res) => {
       return json(res, 200, await crearControlStock(ctx, b.tienda, usuario, appUrl(req), {
         productos: lista(b.productos), sectoresProducto: lista(b.sectores_producto), sectoresEstado: lista(b.sectores_estado),
       }));
+    case 'cancelar_control':
+      exigirRol(usuario, 'admin', 'responsable');
+      return json(res, 200, await cancelarControl(ctx, b.formulario, usuario));
+    case 'reenviar_control':
+      exigirRol(usuario, 'admin', 'responsable');
+      return json(res, 200, await reenviarControl(ctx, b.formulario, usuario, appUrl(req)));
     default:
       throw error(400, 'Acción desconocida');
   }

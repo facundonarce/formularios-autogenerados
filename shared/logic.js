@@ -163,6 +163,10 @@ export function elegirSectores({ sectores, historial = [], rng = Math.random, n 
     .sort((a, b) => sectores.indexOf(a) - sectores.indexOf(b));
 }
 
+// Se mandó y nadie lo abrió dentro de ventana_apertura_min: ya no se puede abrir, aunque todavía figure como enviado.
+export const vencioSinAbrir = (f, config, ahora = Date.now()) => f.estado === 'enviado' && !!f.enviado_at
+  && ahora - Date.parse(f.enviado_at) >= Number(config.ventana_apertura_min) * 60000;
+
 /* ---------------- Fechas y zonas horarias ---------------- */
 
 export function partesLocales(date, timeZone) {

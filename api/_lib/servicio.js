@@ -2,7 +2,7 @@
 import { CONFIG_DEFAULT, PRODUCTOS_T3, UBICACIONES_T3, SECTORES_DEPOSITO, SECTORES_STOCK, sectoresDeTienda, MODULOS } from '../../shared/catalog.js';
 import {
   elegirTomas, elegirProductos, elegirSectores, programarSemana, proximaFranja, partesLocales, lunesDe, sumarDias,
-  randomToken, randomCode, esNegativa, calcularPuntaje, pct, aplicaATienda, norm, NO_RELEVABLE,
+  randomToken, randomCode, vencioSinAbrir, esNegativa, calcularPuntaje, pct, aplicaATienda, norm, NO_RELEVABLE,
 } from '../../shared/logic.js';
 import { leerTablas, agregarFilas, actualizarFilas, parseJson, configDesde, preguntasDesde, tomasDesde } from './sheets.js';
 import * as slack from './slack.js';
@@ -11,7 +11,7 @@ import { descargar, subirChico, hacerPublico, linkPublico } from './drive.js';
 import { extraerCuadro, videoDelMotivo } from './captura.js';
 import { generarPdf } from './reporte.js';
 import { error } from './http.js';
-import { esStock, tomasStock, evaluarParte, datosReporteStock } from './stock.js';
+import { esStock, crearControlStock, partesDe, tomasStock, evaluarParte, datosReporteStock } from './stock.js';
 
 const TABLAS = ['Config', 'Tiendas', 'Preguntas', 'Tomas', 'Formularios', 'Evidencias', 'Respuestas', 'Usuarios', 'Conteos'];
 
@@ -145,6 +145,40 @@ export async function despachar(ctx, form, baseUrl) {
   return form;
 }
 
+/* ---------------- Tiempos vencidos ---------------- */
+
+// Vence los formularios que no se empezaron a tiempo y cierra, con lo grabado, los que superaron el plazo.
+// Corre en la tarea programada y también cada vez que se usa el panel: la tarea puede demorar horas, y mientras tanto
+// un formulario vencido seguiría figurando en curso y no dejaría mandar otro.
+export async function cerrarVencidos(ctx, ahora = new Date()) {
+  const ap = Number(ctx.config.ventana_apertura_min);
+  const acciones = [];
+  const cerrados = [];
+  for (const f of ctx.formularios) {
+    const t = ctx.tiendas.find((x) => x.id === f.tienda_id);
+    if (!t) continue;
+    // Abiertos que superaron el tiempo (contado desde la selfie).
+    if (f.estado === 'abierto' && f.iniciado_at && ahora.getTime() >= limiteDe(ctx, f).getTime() + 3 * 60000) {
+      await finalizar(ctx, f, { motivo: 'tiempo' });
+      cerrados.push(f.id);
+      acciones.push(`Cerrado por tiempo ${f.id}`);
+      continue;
+    }
+    // No se abrieron a tiempo, o se abrieron y no se cargó el DNI y la selfie: no empezaron, se pueden reenviar.
+    const sinAbrir = vencioSinAbrir(f, ctx.config, ahora);
+    const sinIdentificar = f.estado === 'abierto' && !f.iniciado_at && f.abierto_at && ahora - new Date(f.abierto_at) >= (ap + 3) * 60000;
+    if (!sinAbrir && !sinIdentificar) continue;
+    await actualizarFilas('Formularios', [{ _row: f._row, estado: 'vencido', token: '' }]);
+    Object.assign(f, { estado: 'vencido', token: '' });
+    acciones.push(`Vencido ${sinAbrir ? '' : 'sin identificar '}${f.id}`);
+    await slack.actualizarAviso({ canal: f.slack_channel, ts: f.slack_ts, texto: sinAbrir ? `Formulario vencido sin abrir · ${t.nombre}` : `Formulario vencido: se abrió pero no se cargó el DNI y la selfie · ${t.nombre}` });
+    await slack.avisarAuditoria(sinAbrir
+      ? `Formulario ${f.id} de ${t.nombre} venció sin abrirse. Queda pendiente de reenvío en el panel.`
+      : `Formulario ${f.id} de ${t.nombre} se abrió pero no se identificaron (DNI y selfie) a tiempo. Queda pendiente de reenvío en el panel.`);
+  }
+  return { acciones, cerrados };
+}
+
 /* ---------------- Tarea programada (cada 5 minutos) ---------------- */
 
 export async function tick(baseUrl, ahora = new Date()) {
@@ -194,46 +228,29 @@ export async function tick(baseUrl, ahora = new Date()) {
     ctx.formularios = (await leerTablas(['Formularios'])).Formularios;
   }
 
+  // 2) Vencer y cerrar los que se quedaron sin tiempo.
+  log.push(...(await cerrarVencidos(ctx, ahora)).acciones);
+
   const cambios = [];
   const ap = Number(ctx.config.ventana_apertura_min);
   const rec = Number(ctx.config.recordatorio_min);
-  const comp = Number(ctx.config.ventana_completar_min);
 
   for (const f of ctx.formularios) {
     const t = ctx.tiendas.find((x) => x.id === f.tienda_id);
     if (!t) continue;
-    // 2) Despachar los que llegaron a su horario.
+    // 3) Despachar los que llegaron a su horario.
     if (f.estado === 'programado' && new Date(f.programado_para) <= ahora) {
       await despachar(ctx, f, baseUrl);
       log.push(`Enviado ${f.id} a ${t.nombre}`);
       continue;
     }
     const enviado = f.enviado_at ? new Date(f.enviado_at) : null;
-    // 3) Recordatorio.
+    // 4) Recordatorio.
     if (f.estado === 'enviado' && !f.recordado_at && enviado && ahora - enviado >= rec * 60000) {
       await slack.recordar({ canal: f.slack_channel, ts: f.slack_ts, minutosRestantes: Math.max(1, ap - rec) });
       cambios.push({ _row: f._row, recordado_at: iso(ahora) });
     }
-    // 4) Vencidos: no se abrieron a tiempo, quedan pendientes de reenvío.
-    if (f.estado === 'enviado' && enviado && ahora - enviado >= ap * 60000) {
-      cambios.push({ _row: f._row, estado: 'vencido', token: '' });
-      await slack.actualizarAviso({ canal: f.slack_channel, ts: f.slack_ts, texto: `Formulario vencido sin abrir · ${t.nombre}` });
-      await slack.avisarAuditoria(`Formulario ${f.id} de ${t.nombre} venció sin abrirse. Queda pendiente de reenvío en el panel.`);
-      log.push(`Vencido ${f.id}`);
-    }
-    // 5) Abiertos que superaron el tiempo (contado desde la selfie): se cierran con lo grabado.
-    if (f.estado === 'abierto' && f.iniciado_at && ahora.getTime() >= limiteDe(ctx, f).getTime() + 3 * 60000) {
-      await finalizar(ctx, f, { motivo: 'tiempo' });
-      log.push(`Cerrado por tiempo ${f.id}`);
-    }
-    // 5b) Abiertos sin DNI ni selfie pasada la ventana de apertura: no empezaron, quedan vencidos (se pueden reenviar).
-    if (f.estado === 'abierto' && !f.iniciado_at && f.abierto_at && ahora - new Date(f.abierto_at) >= (ap + 3) * 60000) {
-      cambios.push({ _row: f._row, estado: 'vencido', token: '' });
-      await slack.actualizarAviso({ canal: f.slack_channel, ts: f.slack_ts, texto: `Formulario vencido: se abrió pero no se cargó el DNI y la selfie · ${t.nombre}` });
-      await slack.avisarAuditoria(`Formulario ${f.id} de ${t.nombre} se abrió pero no se identificaron (DNI y selfie) a tiempo. Queda pendiente de reenvío en el panel.`);
-      log.push(`Vencido sin identificar ${f.id}`);
-    }
-    // 6) Cancelados o vencidos sin reenvío después de 72 h: No realizado.
+    // 5) Cancelados o vencidos sin reenvío después de 72 h: No realizado.
     if (['cancelado', 'vencido'].includes(f.estado) && enviado && ahora - enviado >= 72 * 3600000) {
       const tieneHijo = ctx.formularios.some((x) => x.origen_id && x.origen_id === (f.origen_id || f.id) && Number(x.reenvio_n) > Number(f.reenvio_n || 0));
       if (!tieneHijo) cambios.push({ _row: f._row, estado: 'no_realizado' });
@@ -817,7 +834,7 @@ async function reportesPendientes(ctx) {
 export async function reenviar(ctx, formId, usuario, cuando, baseUrl) {
   const f = ctx.formularios.find((x) => x.id === formId);
   if (!f) throw error(404, 'Formulario no encontrado');
-  if (esStock(f)) throw error(400, 'Un control de stock no se reenvía: generá uno nuevo desde Control de stock');
+  if (esStock(f)) throw error(400, 'Un control de stock se vuelve a enviar desde Control de stock');
   if (!['cancelado', 'vencido'].includes(f.estado)) throw error(400, 'Solo se reenvían formularios cancelados o vencidos');
   const ch = cadena(ctx, f);
   const n = Math.max(...ch.map((x) => Number(x.reenvio_n || 0)));
@@ -835,12 +852,29 @@ export async function reenviar(ctx, formId, usuario, cuando, baseUrl) {
   return { ok: true, id: nuevo.id, programado_para: nuevo.programado_para };
 }
 
+// Cancela desde el panel un control de stock que la tienda todavía no terminó. El link deja de funcionar y se puede mandar otro.
+export async function cancelarControl(ctx, formId, usuario) {
+  const f = ctx.formularios.find((x) => x.id === formId);
+  if (!esStock(f)) throw error(404, 'Control de stock no encontrado');
+  if (!['enviado', 'abierto'].includes(f.estado)) throw error(400, 'Este control ya no está en curso');
+  await actualizarFilas('Formularios', [{ _row: f._row, estado: 'cancelado', cancel_motivo: `Cancelado desde el panel por ${usuario.email}`, token: '' }]);
+  return { ok: true };
+}
+
+// Manda de nuevo un control de stock que no se hizo: mismos SKUs, cantidades y sectores, con otro link.
+export async function reenviarControl(ctx, formId, usuario, baseUrl) {
+  const f = ctx.formularios.find((x) => x.id === formId);
+  if (!esStock(f)) throw error(404, 'Control de stock no encontrado');
+  if (!['cancelado', 'vencido', 'no_realizado'].includes(f.estado)) throw error(400, 'Solo se vuelve a enviar un control cancelado o vencido');
+  return crearControlStock(ctx, f.tienda_id, usuario, baseUrl, partesDe(ctx, f));
+}
+
 // Reenvía solo las tomas que faltaron de un formulario que se cerró incompleto (botón del panel).
 // No cuenta como uno de los reenvíos "con otras tomas": es para completar lo que quedó pendiente.
 export async function reenviarPendientes(ctx, formId, usuario, baseUrl) {
   const f = ctx.formularios.find((x) => x.id === formId);
   if (!f) throw error(404, 'Formulario no encontrado');
-  if (esStock(f)) throw error(400, 'Un control de stock no se reenvía: generá uno nuevo desde Control de stock');
+  if (esStock(f)) throw error(400, 'Un control de stock se vuelve a enviar desde Control de stock');
   const faltantes = tomasDe({ tomas: f.tomas_faltantes });
   if (f.estado !== 'completado' || !faltantes.length) throw error(400, 'Este formulario no tiene tomas pendientes');
   if (ctx.formularios.some((x) => x.origen_id === f.id && x.motivo_envio === 'pendientes' && x.estado !== 'cancelado' && x.estado !== 'vencido' && x.estado !== 'no_realizado')) {
