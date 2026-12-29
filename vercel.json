@@ -23,6 +23,9 @@
     "api/setup.js": {
       "maxDuration": 60
     },
+    "api/prueba.js": {
+      "maxDuration": 300
+    },
     "api/reporte.js": {
       "maxDuration": 60
     }
