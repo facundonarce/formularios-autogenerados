@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { armarPromptStock, armarPromptSectores, contarStock, evaluarSectores } from '../api/_lib/gemini.js';
-import { REGLAS_STOCK, resultadoConteo, resultadoSector, motivoSector, instruccionParte, mostrarParte } from '../shared/stock.js';
+import { REGLAS_STOCK, skuAparte, resultadoConteo, resultadoSector, motivoSector, instruccionParte, mostrarParte } from '../shared/stock.js';
 
 const tienda = { nombre: 'Tienda Recoleta' };
 const archivos = [{ bytes: new Uint8Array([1]), mime: 'video/webm' }];
@@ -57,6 +57,25 @@ test('se cuentan las cajas con etiqueta leída, no las de alrededor', async () =
   const otra = await contar([caja(true), caja(true, false)]);
   assert.deepEqual([otra.contado, otra.etiqueta_coincide], [1, false], 'una etiqueta de otro producto no suma y avisa');
   assert.deepEqual((await contar([])).contado, 0);
+});
+
+// Caso del 29/12 (Hamburgo): 4 cajas en L encastradas de a dos; la IA listaba 3 tramos como cajas sin etiqueta.
+test('los tramos de una caja en L no cuentan como cajas sin etiqueta', async () => {
+  const leida = { ubicacion: 'x', etiqueta_leida: true, codigo: 'BT018', es_del_producto: true, caja_completa: true };
+  const tramo = { ubicacion: 'x', etiqueta_leida: false, codigo: '', es_del_producto: false, caja_completa: false };
+  const conteo = { sku: 'BT018-RV', producto: 'BT018-RV - Silla HAMBURGO' };
+  const contar = (cajas) => conRespuesta({ cajas, reglas: [], motivo: '', confianza: 75, segundo: 1 }, () => contarStock({ archivos, conteo, tienda, reglas: REGLAS_STOCK }));
+  const alerta = (r) => resultadoConteo({ contado: r.contado, diferencia: r.contado - 4, etiqueta_coincide: r.etiqueta_coincide ? 'SI' : 'NO', confianza: r.confianza, detalle: r }).texto;
+  const r = await contar([...Array(4).fill(leida), tramo, tramo, tramo]);
+  assert.deepEqual([r.contado, r.sin_leer, r.reglas.at(-1).cumple, alerta(r)], [4, 0, 'Si', 'OK']);
+  const falta = await contar([...Array(4).fill(leida), { ...tramo, caja_completa: true }]);
+  assert.deepEqual([falta.sin_leer, alerta(falta)], [1, 'Revisar'], 'una caja entera sin etiqueta sigue avisando');
+
+  const prompt = (sku) => armarPromptStock({ conteo: { sku }, tienda, reglas: REGLAS_STOCK });
+  assert.match(prompt('BT018-RV'), /este producto tiene forma de L/);
+  assert.doesNotMatch(prompt('BT0181-RV'), /este producto tiene forma de L/);
+  assert.equal(skuAparte(conteo), '', 'el SKU no se repite si ya está en el nombre');
+  assert.equal(skuAparte({ sku: 'A1', producto: 'Beverly' }), 'A1');
 });
 
 test('sectores: depósito, cartel bien colocado y remito en Reservas', async () => {

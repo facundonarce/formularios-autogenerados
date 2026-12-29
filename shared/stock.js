@@ -22,6 +22,9 @@ export const textoRegla = (id) => (id === 'etiquetas' ? 'Se enfocó la etiqueta 
 
 export const nombreParte = (c) => (esConteo(c) ? [c.producto, c.color].filter(Boolean).join(' ') || `SKU ${c.sku}` : TITULO_SECTORES[c.clase]);
 
+// El SKU, solo si no está ya escrito en el nombre del producto (para no repetirlo).
+export const skuAparte = (c) => (c.producto && !String(c.producto).toUpperCase().includes(String(c.sku).toUpperCase()) ? String(c.sku) : '');
+
 export function instruccionParte(c) {
   if (c.clase === 'sectores_producto') {
     return 'Andá al depósito: los productos exhibidos en el salón no sirven para este control. Para cada sector de la lista, parate de frente, a unos pasos, y enfocá el cartel junto con el grupo de productos más cercano, en la misma imagen. Quedate quieto unos segundos y después acercate al cartel para que se lea. No gires el dispositivo mientras filmás.';
@@ -30,7 +33,7 @@ export function instruccionParte(c) {
     const reservas = sectoresParte(c).some((s) => s.sector === SECTOR_RESERVAS) ? ' En Reservas, enfocá de cerca el remito pegado en cada producto.' : '';
     return `Andá al depósito. Para cada sector de la lista, enfocá primero su cartel, que se lea y se vea cómo está colocado, y después mostrá todo lo que hay en ese sector. Si está vacío, mostralo vacío.${reservas}`;
   }
-  return `Buscá todas las unidades de ${nombreParte(c)}${c.producto ? ` (SKU ${c.sku})` : ''} en el depósito, bajalas y ponelas juntas en el piso, separadas de las demás cajas. Filmá primero todas en una misma imagen y después, sin cortar, enfocá de cerca la etiqueta de cada una.`;
+  return `Buscá todas las unidades de ${nombreParte(c)}${skuAparte(c) ? ` (SKU ${c.sku})` : ''} en el depósito, bajalas y ponelas juntas en el piso, separadas de las demás cajas. Filmá primero todas en una misma imagen y después, sin cortar, enfocá de cerca la etiqueta de cada una.`;
 }
 
 export function mostrarParte(c) {
@@ -66,11 +69,16 @@ export function motivoSector(s) {
   return `${otras.length ? `También: ${otras.join(', ').toLowerCase()}. ` : ''}${s.motivo || ''}`;
 }
 
-// Totales a partir de la lista de cajas bajadas que devuelve la IA: [{ etiqueta_leida, es_del_producto, codigo }].
+// Productos con la caja en forma de L: encastradas de a dos, una sola caja parece dos. Se le avisa a la IA. Va el modelo, sin el color.
+const MODELOS_CAJA_EN_L = ['BT018'];
+export const cajaEnL = (c) => MODELOS_CAJA_EN_L.some((m) => new RegExp(`^${m}(-|$)`, 'i').test(String(c.sku || '').trim()));
+
+// Totales a partir de la lista de cajas bajadas que devuelve la IA: [{ etiqueta_leida, es_del_producto, codigo, caja_completa }].
 // Se cuentan las cajas con su etiqueta leída: así no suman las cajas del depósito que quedan alrededor.
+// Lo que no tiene etiqueta y no es una caja completa es parte de otra (cajas en L): no cuenta como caja sin leer.
 export function resumirCajas(cajas) {
   const leidas = cajas.filter((x) => x.etiqueta_leida);
-  const sinLeer = cajas.length - leidas.length;
+  const sinLeer = cajas.filter((x) => !x.etiqueta_leida && x.caja_completa !== false).length;
   return {
     contado: leidas.filter((x) => x.es_del_producto).length,
     etiquetas_leidas: leidas.length,

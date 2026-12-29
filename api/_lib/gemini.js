@@ -1,6 +1,6 @@
 // Agente evaluador: manda el video de una toma a Gemini con las preguntas que cubre
 // y recibe una respuesta por pregunta, con confianza, motivo y segundo del video.
-import { POSICIONES, POSICION_NO_DEFINIDA, SECTOR_RESERVAS, resumirCajas } from '../../shared/stock.js';
+import { POSICIONES, POSICION_NO_DEFINIDA, SECTOR_RESERVAS, cajaEnL, resumirCajas } from '../../shared/stock.js';
 
 const BASE = 'https://generativelanguage.googleapis.com';
 // GEMINI_MODEL puede tener varios modelos separados por coma: si el primero está saturado se prueba el siguiente.
@@ -166,7 +166,7 @@ function textoDuracion(duraciones) {
 // La cantidad esperada NO va en el prompt: la IA tiene que contar sin saber cuánto debería dar.
 export function armarPromptStock({ conteo, tienda, reglas, cantidad = 1, duraciones = [] }) {
   return `Sos auditor de stock de Carestino (productos para bebés). Recibís ${cantidad > 1 ? `${cantidad} videos grabados` : 'un video grabado'} en el depósito de "${tienda.nombre}" para contar un producto. ${textoDuracion(duraciones)}
-Producto a contar: ${[conteo.producto, conteo.color].filter(Boolean).join(' ') || 'el que corresponde al código'} (SKU ${conteo.sku}).
+Producto a contar: ${[conteo.producto, conteo.color].filter(Boolean).join(' ') || 'el que corresponde al código'} (SKU ${conteo.sku}).${cajaEnL(conteo) ? '\nLa caja de este producto tiene forma de L y se guarda encastrada de a dos.' : ''}
 
 Al encargado se le pidió bajar todas las unidades, ponerlas juntas en el piso, filmarlas en una misma imagen y después enfocar la etiqueta de cada una.
 Es un depósito lleno: alrededor hay otras cajas, muchas veces iguales, sobre pallets, apiladas, en estanterías o contra las paredes. Esas NO son parte del conteo, aunque sean del mismo producto.
@@ -179,6 +179,8 @@ Qué tenés que hacer:
    - "codigo": el código que dice su etiqueta, tal como figura (vacío si no se leyó).
    - "es_del_producto": true si su etiqueta corresponde a este SKU o producto y color. Si no se leyó, false.
    Después volvé a la imagen donde se ven todas juntas y agregá las que estén en el piso, dentro del grupo, y no se hayan enfocado, con "etiqueta_leida" en false. Ante la duda de si una caja es del grupo o del resto del depósito, no la agregues.
+   - "caja_completa": true si se distingue como una caja entera y separada, con sus propios bordes. false si puede ser otra cara o un tramo de una caja que ya está en la lista.
+   Hay cajas en forma de L, que se apilan encastradas de a dos: el tramo vertical y el horizontal de una L son UNA sola caja, aunque parezcan dos. Antes de agregar una caja sin etiqueta, seguí el cartón: si continúa sin un corte ni una separación hasta una caja que ya está en la lista, es la misma y no va.
 2) Revisá cada regla y respondé "Si", "No" o "No se puede relevar", con un motivo corto y concreto:
 ${reglas.map((r) => `   - ${r.id}: ${r.texto}`).join('\n')}
 3) "motivo": en una frase, dónde está el grupo de cajas, qué dicen las etiquetas y si hay alguna de otro producto.
@@ -195,8 +197,8 @@ const SCHEMA_STOCK = {
       type: 'ARRAY',
       items: {
         type: 'OBJECT',
-        properties: { ubicacion: { type: 'STRING' }, etiqueta_leida: { type: 'BOOLEAN' }, codigo: { type: 'STRING' }, es_del_producto: { type: 'BOOLEAN' } },
-        required: ['ubicacion', 'etiqueta_leida', 'codigo', 'es_del_producto'],
+        properties: { ubicacion: { type: 'STRING' }, etiqueta_leida: { type: 'BOOLEAN' }, codigo: { type: 'STRING' }, es_del_producto: { type: 'BOOLEAN' }, caja_completa: { type: 'BOOLEAN' } },
+        required: ['ubicacion', 'etiqueta_leida', 'codigo', 'es_del_producto', 'caja_completa'],
       },
     },
     reglas: {

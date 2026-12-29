@@ -3,7 +3,7 @@
 // No lleva puntaje: el resultado es la diferencia contra la cantidad esperada y cómo están los sectores.
 import { randomToken, randomCode } from '../../shared/logic.js';
 import { sectoresDeTienda, SECTORES_STOCK } from '../../shared/catalog.js';
-import { esConteo, instruccionParte, mostrarParte, nombreParte, resultadoConteo, resultadoSector, motivoSector, sectoresParte, textoRegla, REGLAS_STOCK } from '../../shared/stock.js';
+import { skuAparte, esConteo, instruccionParte, mostrarParte, nombreParte, resultadoConteo, resultadoSector, motivoSector, sectoresParte, textoRegla, REGLAS_STOCK } from '../../shared/stock.js';
 import { agregarFilas, actualizarFilas, parseJson } from './sheets.js';
 import { contarStock, evaluarSectores } from './gemini.js';
 import { descargar, subirChico, hacerPublico, linkPublico } from './drive.js';
@@ -201,7 +201,7 @@ export async function datosReporteStock(ctx, f, { imagenes = true, fechaLocal })
       }
     }
     tomas.push({
-      id: String(i + 1), nombre: `${nombreParte(c)}${c.producto ? ` · ${c.sku}` : ''}`,
+      id: String(i + 1), nombre: `${nombreParte(c)}${skuAparte(c) ? ` · ${c.sku}` : ''}`,
       resumen: evs.length ? `${evs.length > 1 ? `${evs.length} videos · ` : ''}${evs.reduce((a, e) => a + (Number(e.segundos) || 0), 0)}s` : 'No se cargó',
       estadoColor: evs.length ? '' : 'mal', filas, videos,
       vacio: evs.length ? (evs.some((e) => e.error) ? 'La IA no pudo evaluar esta parte. Se puede reevaluar desde el panel.' : 'Sin resultado de la IA.') : 'No se cargaron videos de esta parte.',
@@ -217,7 +217,7 @@ export async function datosReporteStock(ctx, f, { imagenes = true, fechaLocal })
   // Resumen que acompaña al PDF en Slack: la alerta se ve sin abrir el archivo.
   const resumen = [
     cuantos('mal') || cuantos('medio') || sinEvaluar ? ':warning: Conteo con alertas' : ':white_check_mark: Conteo OK',
-    ...resultados.map(({ c, res }) => `• ${nombreParte(c)}${c.producto ? ` (${c.sku})` : ''}: ${res.texto} · esperadas ${c.stock_sistema}, contadas ${c.contado}`),
+    ...resultados.map(({ c, res }) => `• ${nombreParte(c)}${skuAparte(c) ? ` (${c.sku})` : ''}: ${res.texto} · esperadas ${c.stock_sistema}, contadas ${c.contado}`),
     ...conteos.filter((c) => !c.evaluado_at).map((c) => `• ${nombreParte(c)}: sin contar`),
     ...(sectores.length ? [`• Sectores a corregir: ${sectoresMal} de ${sectores.length}`] : []),
   ].join('\n');

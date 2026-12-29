@@ -109,12 +109,13 @@ function dibujar(doc, d) {
   }
   for (const t of d.tomas) {
     // Título + botones de video + encabezado de la tabla + al menos una fila: si no entra, la toma pasa a la hoja siguiente.
-    lugar(t.videos?.length ? 150 : 110);
+    lugar(t.videos?.length ? 165 : 125);
     doc.y += 6;
     const yT = doc.y;
     doc.fillColor(C.tx).font('Helvetica-Bold').fontSize(12).text(`${t.id} · ${t.nombre}`, X, yT, { width: W * 0.6 });
+    const finTitulo = doc.y; // el nombre puede ocupar dos renglones
     doc.fillColor(t.estadoColor === 'mal' ? C.mal : C.muted).font('Helvetica').fontSize(8.5).text(t.resumen, X, yT + 2, { width: W, align: 'right' });
-    doc.y = Math.max(doc.y, yT + 18);
+    doc.y = Math.max(doc.y, finTitulo + 2, yT + 18);
     if (t.videos?.length) botonesVideo(doc, t.videos, X, W, d.compartirIntentado);
     if (!t.filas.length) {
       doc.fillColor(C.muted).font('Helvetica').fontSize(9).text(t.vacio, X, doc.y + 2, { width: W });
