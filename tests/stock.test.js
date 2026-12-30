@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { armarPromptStock, armarPromptSectores, contarStock, evaluarSectores } from '../api/_lib/gemini.js';
-import { REGLAS_STOCK, reglasDe, skuAparte, resultadoConteo, resultadoSector, motivoSector, instruccionParte, mostrarParte } from '../shared/stock.js';
+import { REGLAS_STOCK, elegirPapel, reglasDe, skuAparte, resultadoConteo, resultadoSector, motivoSector, instruccionParte, mostrarParte } from '../shared/stock.js';
 
 const tienda = { nombre: 'Tienda Recoleta' };
 const archivos = [{ bytes: new Uint8Array([1]), mime: 'video/webm' }];
@@ -31,6 +31,41 @@ test('almacén: la tienda lo ve en negrita y la IA sabe cuándo hay unidades sin
   assert.match(prompt('O'), /juntos:/);
   assert.match(prompt('E'), /salón de ventas/);
   assert.doesNotMatch(prompt('E'), /juntos:|depósito lleno|apoyadas directamente/);
+});
+
+test('papel de cada almacén: incidencia si falta, no tiene detalle o es de otro producto', async () => {
+  const conteo = (almacen) => ({ clase: 'conteo', sku: 'CO016', producto: 'Cochecito Beverly', detalle: { almacen } });
+  const u = (papel, papel_dice = '') => ({ ubicacion: 'x', etiqueta_leida: true, codigo: 'CO016', es_del_producto: true, caja_completa: true, papel, papel_dice });
+  const contar = async (almacen, cajas) => {
+    const r = await conRespuesta({ cajas, reglas: [], motivo: '', confianza: 95, segundo: 1 }, () => contarStock({ archivos, conteo: conteo(almacen), tienda, reglas: [] }));
+    const res = (dif) => resultadoConteo({ contado: r.contado, diferencia: dif, etiqueta_coincide: 'SI', confianza: 95, detalle: r });
+    return { r, res, regla: r.reglas.find((x) => x.id === 'papel') };
+  };
+  const ok = await contar('O', [u('Corresponde', 'Beverly negro, rueda rota')]);
+  assert.deepEqual([ok.res(0).texto, ok.regla.cumple], ['OK', 'Si']);
+  assert.match(ok.regla.motivo, /rueda rota/);
+  const falta = await contar('O', [u('Corresponde'), u('No se mostró')]);
+  assert.deepEqual(falta.res(0), { tono: 'mal', texto: 'Sin papel' });
+  assert.equal(falta.res(-1).texto, 'Faltan 1', 'la cantidad va primero');
+  assert.equal((await contar('EP', [u('Sin detalle')])).res(0).texto, 'Papel sin detalle');
+  assert.equal((await contar('R', [u('Otro producto')])).res(0).texto, 'Remito de otro producto');
+  assert.equal((await contar('VR', [])).regla.cumple, 'No');
+  const sd = await contar('SD', [u(undefined)]);
+  assert.deepEqual([sd.res(0).texto, sd.regla], ['OK', undefined], 'Stock Disponible no lleva papel');
+
+  const lectura = (problema) => ({ papel: { problema } });
+  assert.equal(elegirPapel(lectura('Sin papel'), [lectura('Sin papel'), lectura(''), lectura('')]).problema, '', 'decide la mayoría');
+  assert.equal(elegirPapel(lectura(''), [lectura(''), lectura('Sin papel'), lectura('Sin papel')]).problema, 'Sin papel');
+
+  const prompt = (a) => armarPromptStock({ conteo: conteo(a), tienda, reglas: reglasDe(conteo(a)) });
+  assert.match(prompt('EP'), /el color y la parte que le falta/);
+  assert.doesNotMatch(prompt('EP'), /varios productos y estar pegado/);
+  for (const a of ['R', 'VR']) {
+    assert.match(prompt(a), /varios productos y estar pegado en uno solo/);
+    assert.match(instruccionParte(conteo(a)), /está pegado en otro, mostralo igual/);
+  }
+  assert.match(instruccionParte(conteo('ED')), /por qué se devuelve/);
+  for (const a of ['SD', 'RT', 'S', 'E']) assert.doesNotMatch(prompt(a) + instruccionParte(conteo(a)), /"papel"|Mostrá también/);
 });
 
 test('la posición del cartel se pide solo en los sectores por tipo de producto', () => {

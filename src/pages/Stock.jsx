@@ -120,6 +120,7 @@ function DetalleControl({ control: f, puede, umbral, onCerrar }) {
                 </div>
                 <div className="flex items-center gap-2">
                   {res && <Badge tono={res.tono}>{res.texto}</Badge>}
+                  {res && c.detalle?.papel && c.detalle.papel !== res.texto && <Badge tono="mal">{c.detalle.papel}</Badge>}
                   {f.estado === 'completado' && c.evaluado_at && evs.length > 0 && (
                     <Boton icon={Sparkles} disabled={!puede || !!ocupado} cargando={ocupado === c.id} onClick={() => reevaluar(c)}>Reevaluar con IA</Boton>
                   )}

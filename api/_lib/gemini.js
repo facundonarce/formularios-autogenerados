@@ -1,6 +1,6 @@
 // Agente evaluador: manda el video de una toma a Gemini con las preguntas que cubre
 // y recibe una respuesta por pregunta, con confianza, motivo y segundo del video.
-import { POSICIONES, POSICION_NO_DEFINIDA, SECTOR_RESERVAS, almacenDe, cajaEnL, elegirLectura, resumirCajas } from '../../shared/stock.js';
+import { POSICIONES, POSICION_NO_DEFINIDA, SECTOR_RESERVAS, almacenDe, cajaEnL, PAPEL, elegirLectura, elegirPapel, resumirCajas, resumirPapel } from '../../shared/stock.js';
 
 const BASE = 'https://generativelanguage.googleapis.com';
 // GEMINI_MODEL puede tener varios modelos separados por coma: si el primero está saturado se prueba el siguiente.
@@ -173,6 +173,15 @@ export function armarPromptStock({ conteo, tienda, reglas, cantidad = 1, duracio
 Este conteo es del almacén "${almacen.nombre}": las unidades pueden estar armadas, sin caja o con la caja abierta. En ese caso cada producto cuenta como una "caja" de la lista, y vale como su etiqueta cualquier cartel de precio, etiqueta o planilla pegada donde se lea qué producto es.` : '';
   const exhibicion = almacen?.salon ? `
 Al encargado se le pidió recorrer el salón de ventas y filmar cada unidad exhibida con su etiqueta o cartel de precio: no están juntas ni en el piso. El "grupo" son todas las unidades exhibidas de este producto que muestra el video, y no hace falta que estén en el depósito.` : '';
+  const p = almacen?.papel;
+  const pedidoPapel = p ? `
+   - "papel": en el almacén "${almacen.nombre}" cada unidad tiene que estar acompañada de un ${p.nombre} donde se lea ${p.detalle}. La etiqueta de fábrica y el cartel de precio no son ese ${p.nombre}. Respondé para esa unidad:
+     "Corresponde": se muestra su ${p.nombre}, se lee ${p.detalle}, y es de este producto.
+     "No se mostró": en ningún momento del video se ve su ${p.nombre}.
+     "Sin detalle": se ve el ${p.nombre}, pero le falta algo de ese detalle o no se llega a leer.
+     "Otro producto": se lee, pero es de otro producto u otro color.${p.compartido ? `
+     Un mismo ${p.nombre} puede ser de varios productos y estar pegado en uno solo, incluso de otro SKU, o mostrarse aparte. Si en ese ${p.nombre} figura este producto, vale para todas sus unidades: "Corresponde".` : ''}
+   - "papel_dice": lo que dice sobre el producto (${p.detalle}), corto. Vacío si no se lee. No copies nombres, documentos, teléfonos ni direcciones de clientes, tampoco en los motivos.` : '';
   return `Sos auditor de stock de Carestino (productos para bebés). Recibís ${cantidad > 1 ? `${cantidad} videos grabados` : 'un video grabado'} en ${almacen?.salon ? 'el salón' : 'el depósito'} de "${tienda.nombre}" para contar un producto. ${textoDuracion(duraciones)}
 Producto a contar: ${[conteo.producto, conteo.color].filter(Boolean).join(' ') || 'el que corresponde al código'} (SKU ${conteo.sku}).${cajaEnL(conteo) ? '\nLa caja de este producto tiene forma de L y se guarda encastrada de a dos.' : ''}
 
@@ -188,7 +197,7 @@ Qué tenés que hacer:
    - "es_del_producto": true si su etiqueta corresponde a este SKU o producto y color. Si no se leyó, false.
    Después volvé a la imagen donde se ven todas juntas y agregá las que estén ${almacen?.salon ? '' : 'en el piso, '}dentro del grupo y no se hayan enfocado, con "etiqueta_leida" en false. Ante la duda de si una caja es del grupo o del resto del depósito, no la agregues.
    - "caja_completa": true si se distingue como una caja entera y separada, con sus propios bordes. false si puede ser otra cara o un tramo de una caja que ya está en la lista.
-   Hay cajas en forma de L, que se apilan encastradas de a dos: el tramo vertical y el horizontal de una L son UNA sola caja, aunque parezcan dos. Antes de agregar una caja sin etiqueta, seguí el cartón: si continúa sin un corte ni una separación hasta una caja que ya está en la lista, es la misma y no va.
+   Hay cajas en forma de L, que se apilan encastradas de a dos: el tramo vertical y el horizontal de una L son UNA sola caja, aunque parezcan dos. Antes de agregar una caja sin etiqueta, seguí el cartón: si continúa sin un corte ni una separación hasta una caja que ya está en la lista, es la misma y no va.${pedidoPapel}
 ${reglas.length ? `2) Revisá cada regla y respondé "Si", "No" o "No se puede relevar", con un motivo corto y concreto:
 ${reglas.map((r) => `   - ${r.id}: ${r.texto}`).join('\n')}` : '2) "reglas": una lista vacía.'}
 3) "motivo": en una frase, dónde está el grupo de cajas, qué dicen las etiquetas y si hay alguna de otro producto.
@@ -198,15 +207,15 @@ ${reglas.map((r) => `   - ${r.id}: ${r.texto}`).join('\n')}` : '2) "reglas": una
 No inventes: listá solo lo que se ve.`;
 }
 
-const SCHEMA_STOCK = {
+const schemaStock = (conPapel) => ({
   type: 'OBJECT',
   properties: {
     cajas: {
       type: 'ARRAY',
       items: {
         type: 'OBJECT',
-        properties: { ubicacion: { type: 'STRING' }, etiqueta_leida: { type: 'BOOLEAN' }, codigo: { type: 'STRING' }, es_del_producto: { type: 'BOOLEAN' }, caja_completa: { type: 'BOOLEAN' } },
-        required: ['ubicacion', 'etiqueta_leida', 'codigo', 'es_del_producto', 'caja_completa'],
+        properties: { ubicacion: { type: 'STRING' }, etiqueta_leida: { type: 'BOOLEAN' }, codigo: { type: 'STRING' }, es_del_producto: { type: 'BOOLEAN' }, caja_completa: { type: 'BOOLEAN' }, ...(conPapel ? { papel: { type: 'STRING', enum: PAPEL }, papel_dice: { type: 'STRING' } } : {}) },
+        required: ['ubicacion', 'etiqueta_leida', 'codigo', 'es_del_producto', 'caja_completa', ...(conPapel ? ['papel', 'papel_dice'] : [])],
       },
     },
     reglas: {
@@ -223,7 +232,7 @@ const SCHEMA_STOCK = {
     video: { type: 'INTEGER' },
   },
   required: ['cajas', 'reglas', 'motivo', 'confianza', 'segundo'],
-};
+});
 
 // Para leer las etiquetas la IA mira más cuadros por segundo y con más detalle que en el resto de las tomas.
 const LECTURA = { fps: 3, resolucion: 'MEDIA_RESOLUTION_HIGH' };
@@ -235,14 +244,16 @@ const LECTURAS = 3;
 export async function contarStock({ archivos, conteo, tienda, reglas, duraciones = [], lectura = LECTURA }) {
   const key = claveGemini();
   const prompt = armarPromptStock({ conteo, tienda, reglas, cantidad: archivos.length, duraciones });
+  const papel = almacenDe(conteo)?.papel;
+  const schema = schemaStock(!!papel);
   const partes = await partesDe(archivos, key, lectura);
   const leer = async (conDetalle) => {
     const r = conDetalle
-      ? await generar(partes, prompt, SCHEMA_STOCK, key, lectura)
-      : await generar(partes.map(({ video_metadata, ...p }) => p), prompt, SCHEMA_STOCK, key);
+      ? await generar(partes, prompt, schema, key, lectura)
+      : await generar(partes.map(({ video_metadata, ...p }) => p), prompt, schema, key);
     // Sin la lista no hay conteo: se reintenta, en lugar de guardar 0 y dar una alerta falsa.
     if (!Array.isArray(r.cajas)) throw new Error('Gemini: respuesta sin conteo');
-    return { out: r, ...resumirCajas(r.cajas) };
+    return { out: r, ...resumirCajas(r.cajas), ...(papel ? { papel: resumirPapel(r.cajas, papel) } : {}) };
   };
   const intentos = await Promise.allSettled(Array.from({ length: LECTURAS }, () => leer(true)));
   const buenas = intentos.filter((x) => x.status === 'fulfilled').map((x) => x.value);
@@ -250,11 +261,13 @@ export async function contarStock({ archivos, conteo, tienda, reglas, duraciones
     console.error('Conteo con detalle', intentos[0].reason?.message);
     buenas.push(await leer(false)); // por si el modelo configurado no acepta estas opciones
   }
-  const { out, regla, ...totales } = elegirLectura(buenas);
+  const elegida = elegirLectura(buenas);
+  const { out, regla, papel: _, ...totales } = elegida;
+  const resPapel = papel && elegirPapel(elegida, buenas);
   if (new Set(totales.lecturas).size > 1) regla.motivo += ` Cantidades en las lecturas del video: ${totales.lecturas.join(', ')}.`;
   const porId = Object.fromEntries((out.reglas || []).map((r) => [r.id, r]));
-  out.reglas = [...reglas.map((r) => porId[r.id] || { id: r.id, cumple: 'No se puede relevar', motivo: 'Sin respuesta del modelo' }), regla];
-  return { ...out, ...totales };
+  out.reglas = [...reglas.map((r) => porId[r.id] || { id: r.id, cumple: 'No se puede relevar', motivo: 'Sin respuesta del modelo' }), regla, ...(resPapel ? [resPapel.regla] : [])];
+  return { ...out, ...totales, papel: resPapel?.problema || '' };
 }
 
 export function armarPromptSectores({ clase, sectores, tienda, cantidad = 1, duraciones = [] }) {
@@ -269,7 +282,7 @@ Para CADA sector de esa lista, devolvé un elemento con:
 - "colocado": "Si" si el cartel está pegado o colgado, fijo en la pared, la estantería o una estructura, y bien visible; "No" si está apoyado o tirado sobre productos o cajas, suelto, caído, despegado, doblado, roto o tapado, aunque se lea; "No se puede relevar" si no hay cartel o no se ve cómo está sujeto.
 ${porProducto ? `- "posicion": dónde está el cartel respecto del grupo de productos más cercano de ese sector, visto de frente y desde la cámara: "Arriba", "Abajo", "Izquierda" o "Derecha" (del grupo). Usá la imagen donde se ven el cartel y los productos juntos; si nunca aparecen juntos, seguí el movimiento de la cámara entre uno y otro. Si no se puede saber, "Sin definir". Si está en diagonal, elegí la dirección que más se nota y aclaralo en el motivo.
 - "corresponde": "Si" si los productos de ese grupo son del tipo que dice el cartel; "No" si hay productos de otro tipo mezclados; "No se puede relevar" si no se distinguen.` : `- "corresponde": "Si" si se ve el sector con sus productos separados del resto, o el sector vacío; "No" si no se mostró lo que hay, o si se ve algo que claramente no corresponde a ese estado; "No se puede relevar" si no se distingue. No supongas el estado de un producto si no hay nada que lo indique.${sectores.includes(SECTOR_RESERVAS) ? `
-- "remito" (solo para el sector ${SECTOR_RESERVAS}): cada producto reservado tiene que tener pegado un remito, la hoja con los datos de la reserva. La etiqueta de fábrica de la caja no es un remito. "Si" si todos los productos del sector lo tienen; "No" si a alguno le falta, y decí a cuál en el motivo; "No se puede relevar" si no se llega a ver; "No aplica" si el sector está vacío.` : ''}`}
+- "remito" (solo para el sector ${SECTOR_RESERVAS}): cada producto reservado tiene que tener pegado un remito, la hoja con los datos de la reserva. La etiqueta de fábrica de la caja no es un remito. Un mismo remito puede ser de varios productos y estar pegado en uno solo: si figuran en él, vale para todos. "Si" si todos los productos del sector tienen el suyo o figuran en uno; "No" si a alguno le falta, y decí a cuál en el motivo; "No se puede relevar" si no se llega a ver; "No aplica" si el sector está vacío.` : ''}`}
 - "motivo": una o dos frases con la evidencia: qué dice el cartel, cómo está colocado, qué productos hay${porProducto ? ' y dónde está el cartel respecto de ellos' : ' (o si está vacío)'}.
 - "confianza": 0 a 100.
 - "segundo": el segundo del video donde mejor se ve el cartel${porProducto ? ' junto con los productos' : ''} (o -1 si no se mostró); "video": el número de video.

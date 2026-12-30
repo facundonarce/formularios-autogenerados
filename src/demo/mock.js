@@ -133,8 +133,9 @@ export function generarDemo(ahora = new Date()) {
   [['BEV-V3-NM', 'Cochecito Beverly V3 Negro melange', 5, 5, 5], ['BUT-X1-GR', 'Butaca X1 Gris', 3, 2, 2], ['CUN-Z-BL', 'Cuna Z Blanca', 4, 4, 4]]
     .forEach(([sku, producto, esperadas, contado, leidas]) => parte({
       clase: 'conteo', sku, producto, stock_sistema: esperadas, contado, diferencia: contado - esperadas, etiqueta_coincide: 'SI',
-      reglas: [{ id: 'juntos', cumple: 'Si', motivo: 'Las cajas se ven juntas en el piso' }, { id: 'etiquetas', cumple: sku === 'CUN-Z-BL' ? 'No' : 'Si', motivo: `Etiquetas leídas: ${leidas}.${sku === 'CUN-Z-BL' ? ' Cajas que parecen bajadas y sin etiqueta leída: 1; no se cuentan.' : ''}` }],
-      motivo: `Cajas juntas en el piso, con etiqueta ${sku}`, confianza: 85, detalle: { almacen: { 'BEV-V3-NM': 'O', 'BUT-X1-GR': 'SD' }[sku] || 'R', etiquetas_leidas: leidas, sin_leer: sku === 'CUN-Z-BL' ? 1 : 0, codigos: [sku] },
+      reglas: [{ id: 'juntos', cumple: 'Si', motivo: 'Las cajas se ven juntas en el piso' }, { id: 'etiquetas', cumple: sku === 'CUN-Z-BL' ? 'No' : 'Si', motivo: `Etiquetas leídas: ${leidas}.${sku === 'CUN-Z-BL' ? ' Cajas que parecen bajadas y sin etiqueta leída: 1; no se cuentan.' : ''}` },
+        ...(sku === 'BEV-V3-NM' ? [{ id: 'papel', cumple: 'No', motivo: 'Unidades con un papel donde no se lee el producto, el color y la falla que tiene: 1. Dice: Beverly V3 negro.' }] : [])],
+      motivo: `Cajas juntas en el piso, con etiqueta ${sku}`, confianza: 85, detalle: { ...(sku === 'BEV-V3-NM' ? { papel: 'Papel sin detalle' } : {}), almacen: { 'BEV-V3-NM': 'O', 'BUT-X1-GR': 'SD' }[sku] || 'R', etiquetas_leidas: leidas, sin_leer: sku === 'CUN-Z-BL' ? 1 : 0, codigos: [sku] },
     }));
   fs.tomas = conteos.map((c) => c.id).join(',');
   formularios.push(fs);

@@ -11,15 +11,18 @@ export const SECTOR_RESERVAS = 'Reservas';
 
 // Almacenes del sistema: cada SKU se cuenta en uno. A la tienda se le muestra el nombre, no el código.
 // sinCaja: las unidades pueden estar armadas o con la caja abierta. salon: están exhibidas, no se bajan ni se juntan.
+// papel: lo que tiene que acompañar a cada unidad. detalle: lo que se tiene que leer. compartido: uno solo puede valer para varios productos.
+const REMITO = { nombre: 'remito', detalle: 'el producto', compartido: true };
 export const ALMACENES = [
   { codigo: 'SD', nombre: 'Stock Disponible' },
-  { codigo: 'R', nombre: 'Reservas' },
+  { codigo: 'R', nombre: 'Reservas', papel: REMITO },
   { codigo: 'RT', nombre: 'Retira' },
   { codigo: 'E', nombre: 'Exhibición', sinCaja: true, salon: true },
-  { codigo: 'O', nombre: 'Outlet', sinCaja: true },
-  { codigo: 'EP', nombre: 'Esperando partes', sinCaja: true },
+  { codigo: 'O', nombre: 'Outlet', sinCaja: true, papel: { nombre: 'papel', detalle: 'el producto, el color y la falla que tiene' } },
+  { codigo: 'EP', nombre: 'Esperando partes', sinCaja: true, papel: { nombre: 'papel', detalle: 'el producto, el color y la parte que le falta' } },
   { codigo: 'S', nombre: 'Scrap', sinCaja: true },
-  { codigo: 'ED', nombre: 'Egresos Devoluciones', sinCaja: true },
+  { codigo: 'ED', nombre: 'Egresos Devoluciones', sinCaja: true, papel: { nombre: 'papel', detalle: 'el producto, el color y por qué se devuelve' } },
+  { codigo: 'VR', nombre: 'Vendidos a retirar', sinCodigo: true, papel: REMITO }, // sin código en el sistema
 ];
 // Almacén de un conteo. Los controles anteriores a este dato no lo tienen.
 export const almacenDe = (c) => (esConteo(c) && ALMACENES.find((a) => a.codigo === c.detalle?.almacen)) || null;
@@ -36,19 +39,26 @@ export const REGLAS_STOCK = [
 // En Exhibición las unidades no se juntan.
 export const reglasDe = (c) => (almacenDe(c)?.salon ? [] : REGLAS_STOCK);
 
-export const textoRegla = (id) => (id === 'etiquetas' ? 'Se enfocó la etiqueta de cada unidad y se lee' : REGLAS_STOCK.find((x) => x.id === id)?.texto || id);
+const TEXTO_REGLA = { etiquetas: 'Se enfocó la etiqueta de cada unidad y se lee', papel: 'Se mostró el papel o remito de cada unidad, con el detalle de ese producto' };
+export const textoRegla = (id) => TEXTO_REGLA[id] || REGLAS_STOCK.find((x) => x.id === id)?.texto || id;
 
 export const nombreParte = (c) => (esConteo(c) ? [c.producto, c.color].filter(Boolean).join(' ') || `SKU ${c.sku}` : TITULO_SECTORES[c.clase]);
 
 // El SKU, solo si no está ya escrito en el nombre del producto (para no repetirlo).
 export const skuAparte = (c) => (c.producto && !String(c.producto).toUpperCase().includes(String(c.sku).toUpperCase()) ? String(c.sku) : '');
 
+const pedidoPapel = (p) => {
+  if (!p) return '';
+  if (!p.compartido) return `\nMostrá también el **${p.nombre}** de cada unidad, de cerca: se tiene que leer ${p.detalle}.`;
+  return `\nMostrá también el **${p.nombre}** pegado, de cerca: se tiene que leer ${p.detalle}. Si es un mismo ${p.nombre} para varios productos y está pegado en otro, mostralo igual.`;
+};
+
 export function instruccionParte(c) {
   if (c.clase === 'sectores_producto') {
     return 'Andá al depósito: los productos exhibidos en el salón no sirven para este control. Para cada sector de la lista, parate de frente, a unos pasos, y enfocá el cartel junto con el grupo de productos más cercano, en la misma imagen. Quedate quieto unos segundos y después acercate al cartel para que se lea. No gires el dispositivo mientras filmás.';
   }
   if (c.clase === 'sectores_estado') {
-    const reservas = sectoresParte(c).some((s) => s.sector === SECTOR_RESERVAS) ? ' En Reservas, enfocá de cerca el remito pegado en cada producto.' : '';
+    const reservas = sectoresParte(c).some((s) => s.sector === SECTOR_RESERVAS) ? ' En Reservas, enfocá de cerca el remito pegado en cada producto; si uno es de varios productos, que se lea cuáles.' : '';
     return `Andá al depósito. Para cada sector de la lista, enfocá primero su cartel, que se lea y se vea cómo está colocado, y después mostrá todo lo que hay en ese sector. Si está vacío, mostralo vacío.${reservas}`;
   }
   const almacen = almacenDe(c);
@@ -56,17 +66,18 @@ export function instruccionParte(c) {
     const producto = c.producto ? (skuAparte(c) ? `${c.sku} - ${c.producto}` : c.producto) : c.sku;
     const pedido = `Contame el SKU ${producto}, la cantidad que haya en el almacén de **${almacen.nombre}**.`;
     if (almacen.salon) return `${pedido}\nRecorré el salón y filmá cada unidad exhibida: primero entera y después, sin cortar, su etiqueta o cartel de precio de cerca, que se lea.`;
-    return `${pedido}\nBuscá todas las unidades de ese almacén, bajalas y ponelas juntas en el piso, separadas de las demás. No sumes las de otros almacenes. Filmá primero todas en una misma imagen y después, sin cortar, enfocá de cerca la etiqueta de cada una.`;
+    return `${pedido}\nBuscá todas las unidades de ese almacén, bajalas y ponelas juntas en el piso, separadas de las demás. No sumes las de otros almacenes. Filmá primero todas en una misma imagen y después, sin cortar, enfocá de cerca la etiqueta de cada una.${pedidoPapel(almacen.papel)}`;
   }
   return `Buscá todas las unidades de ${nombreParte(c)}${skuAparte(c) ? ` (SKU ${c.sku})` : ''} en el depósito, bajalas y ponelas juntas en el piso, separadas de las demás cajas. Filmá primero todas en una misma imagen y después, sin cortar, enfocá de cerca la etiqueta de cada una.`;
 }
 
 export function mostrarParte(c) {
   if (c.clase === 'sectores_producto') return sectoresParte(c).map((s) => `${s.sector}, en el depósito: el cartel y el grupo de productos, juntos en la imagen`);
-  if (c.clase === 'sectores_estado') return sectoresParte(c).map((s) => `${s.sector}, en el depósito: el cartel y ${s.sector === SECTOR_RESERVAS ? 'cada producto con su remito pegado' : 'lo que hay en el sector'}`);
+  if (c.clase === 'sectores_estado') return sectoresParte(c).map((s) => `${s.sector}, en el depósito: el cartel y ${s.sector === SECTOR_RESERVAS ? 'el remito pegado de cada producto' : 'lo que hay en el sector'}`);
   const almacen = almacenDe(c);
   if (almacen?.salon) return [`Todas las unidades del almacén de **${almacen.nombre}**, una por una`, 'La etiqueta o el cartel de precio de cada unidad, de cerca y que se lea'];
-  if (almacen) return [`Todas las unidades del almacén de **${almacen.nombre}**, juntas en el piso y separadas de las demás`, 'La etiqueta de cada unidad, de cerca y que se lea'];
+  if (almacen) return [`Todas las unidades del almacén de **${almacen.nombre}**, juntas en el piso y separadas de las demás`, 'La etiqueta de cada unidad, de cerca y que se lea',
+    ...(almacen.papel ? [`El **${almacen.papel.nombre}** ${almacen.papel.compartido ? 'de los productos, aunque esté pegado en otro' : 'de cada unidad'}: que se lea ${almacen.papel.detalle}`] : [])];
   return ['Todas las unidades del producto, juntas en el piso y separadas de las demás cajas', 'La etiqueta de cada unidad, de cerca y que se lea'];
 }
 
@@ -120,6 +131,36 @@ export function resumirCajas(cajas) {
   };
 }
 
+// Papel o remito que acompaña a cada unidad, según la lista de la IA (papel: "Corresponde", "No se mostró", "Sin detalle" u "Otro producto").
+// "problema" es la incidencia, vacía si está todo bien.
+export const PAPEL = ['Corresponde', 'No se mostró', 'Sin detalle', 'Otro producto'];
+export function resumirPapel(cajas, papel) {
+  const unidades = cajas.filter((x) => x.etiqueta_leida || x.caja_completa !== false);
+  const con = (v) => unidades.filter((x) => (PAPEL.includes(x.papel) ? x.papel : 'No se mostró') === v);
+  const faltan = con('No se mostró').length;
+  const otros = con('Otro producto');
+  const pobres = con('Sin detalle');
+  const nombre = papel.nombre[0].toUpperCase() + papel.nombre.slice(1);
+  const problema = !unidades.length || faltan ? `Sin ${papel.nombre}` : otros.length ? `${nombre} de otro producto` : pobres.length ? `${nombre} sin detalle` : '';
+  const dice = [...new Set(unidades.map((x) => String(x.papel_dice || '').trim()).filter(Boolean))].join(' / ');
+  const partes = [
+    !unidades.length && `No se mostró ningún ${papel.nombre}.`,
+    faltan > 0 && `Unidades sin ${papel.nombre} a la vista: ${faltan}.`,
+    otros.length > 0 && `Unidades con un ${papel.nombre} donde no figura este producto: ${otros.length}.`,
+    pobres.length > 0 && `Unidades con un ${papel.nombre} donde no se lee ${papel.detalle}: ${pobres.length}.`,
+    dice && `Dice: ${dice}.`,
+  ].filter(Boolean);
+  return { problema, regla: { id: 'papel', cumple: problema ? 'No' : 'Si', motivo: partes.join(' ') } };
+}
+
+// Entre varias lecturas, el papel tiene incidencia si la ve la mayoría.
+export function elegirPapel(elegida, lecturas) {
+  const mal = lecturas.filter((l) => l.papel.problema);
+  const hayProblema = mal.length * 2 > lecturas.length;
+  if (!!elegida.papel.problema === hayProblema) return elegida.papel;
+  return (hayProblema ? mal[0] : lecturas.find((l) => !l.papel.problema)).papel;
+}
+
 // De varias lecturas del mismo video, la de la cantidad que más se repite. A igual cantidad, la que dejó menos cajas sin leer.
 // La cantidad esperada no participa. "acuerdo": al menos dos lecturas dieron lo mismo (o hubo una sola).
 export function elegirLectura(lecturas) {
@@ -130,7 +171,14 @@ export function elegirLectura(lecturas) {
 
 // Compara lo que contó la IA con la cantidad esperada. "Revisar": el video no alcanza para confirmar la cantidad.
 // Si se ven cajas sin etiqueta leída que cubren la diferencia, no se afirma un faltante: puede ser una etiqueta que la IA no leyó.
+// El papel que falta o no corresponde es una incidencia aunque la cantidad esté bien.
 export function resultadoConteo(c, umbral = 70) {
+  const res = resultadoCantidad(c, umbral);
+  const papel = c.detalle?.papel;
+  return papel && res.tono !== 'mal' ? { tono: 'mal', texto: papel } : res;
+}
+
+function resultadoCantidad(c, umbral) {
   const dif = Number(c.diferencia) || 0;
   const leidas = Number(c.detalle?.etiquetas_leidas) || 0;
   const sinLeer = Number(c.detalle?.sin_leer) || 0;

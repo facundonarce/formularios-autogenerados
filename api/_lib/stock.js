@@ -115,7 +115,7 @@ async function resultadoIA(c, archivos, tienda, duraciones, nombre) {
     return {
       contado: r.contado, diferencia: r.contado - Number(c.stock_sistema), etiqueta_coincide: r.etiqueta_coincide ? 'SI' : 'NO',
       reglas: r.reglas, motivo: r.motivo, confianza: r.confianza, segundo: Number(r.segundo) >= 0 ? Math.round(Number(r.segundo)) : -1,
-      captura: await capturar(archivos, r, nombre), detalle: { ...(c.detalle.almacen ? { almacen: c.detalle.almacen } : {}), etiquetas_leidas: r.etiquetas_leidas, sin_leer: r.sin_leer, lecturas: r.lecturas, acuerdo: r.acuerdo, codigos: r.codigos, cajas: r.cajas },
+      captura: await capturar(archivos, r, nombre), detalle: { ...(c.detalle.almacen ? { almacen: c.detalle.almacen } : {}), ...(r.papel ? { papel: r.papel } : {}), etiquetas_leidas: r.etiquetas_leidas, sin_leer: r.sin_leer, lecturas: r.lecturas, acuerdo: r.acuerdo, codigos: r.codigos, cajas: r.cajas },
     };
   }
   const evaluados = await evaluarSectores({ archivos, clase: c.clase, sectores: sectoresParte(c).map((s) => s.sector), tienda, duraciones });
@@ -220,7 +220,7 @@ export async function datosReporteStock(ctx, f, { imagenes = true, fechaLocal })
   // Resumen que acompaña al PDF en Slack: la alerta se ve sin abrir el archivo.
   const resumen = [
     cuantos('mal') || cuantos('medio') || sinEvaluar ? ':warning: Conteo con alertas' : ':white_check_mark: Conteo OK',
-    ...resultados.map(({ c, res }) => `• ${nombreParte(c)}${skuAparte(c) ? ` (${c.sku})` : ''}${enAlmacen(c)}: ${res.texto} · esperadas ${c.stock_sistema}, contadas ${c.contado}`),
+    ...resultados.map(({ c, res }) => `• ${nombreParte(c)}${skuAparte(c) ? ` (${c.sku})` : ''}${enAlmacen(c)}: ${res.texto}${c.detalle.papel && c.detalle.papel !== res.texto ? ` · ${c.detalle.papel}` : ''} · esperadas ${c.stock_sistema}, contadas ${c.contado}`),
     ...conteos.filter((c) => !c.evaluado_at).map((c) => `• ${nombreParte(c)}${enAlmacen(c)}: sin contar`),
     ...(sectores.length ? [`• Sectores a corregir: ${sectoresMal} de ${sectores.length}`] : []),
   ].join('\n');
@@ -238,7 +238,7 @@ export async function datosReporteStock(ctx, f, { imagenes = true, fechaLocal })
     tituloTarjetas: 'Resumen',
     tarjetas: [
       { nombre: 'Productos OK', valor: `${cuantos('ok')} / ${conteos.length}`, color: cuantos('ok') === conteos.length ? '#10B981' : undefined, detalle: 'coinciden con lo esperado' },
-      { nombre: 'Con alerta', valor: String(cuantos('mal')), color: cuantos('mal') ? '#EF4444' : '#10B981', detalle: 'cantidad o etiqueta distinta' },
+      { nombre: 'Con alerta', valor: String(cuantos('mal')), color: cuantos('mal') ? '#EF4444' : '#10B981', detalle: 'cantidad, etiqueta o papel' },
       { nombre: 'Para revisar', valor: String(cuantos('medio') + sinEvaluar), color: cuantos('medio') + sinEvaluar ? '#F59E0B' : '#10B981', detalle: 'no se pudo confirmar' },
       { nombre: 'Sectores a corregir', valor: `${sectoresMal} / ${sectores.length}`, color: sectoresMal ? '#EF4444' : undefined, detalle: 'cartel, remito o productos' },
     ],

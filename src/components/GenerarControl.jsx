@@ -81,7 +81,7 @@ export default function GenerarControl() {
               <input className={`${campo} col-span-2`} aria-label={`Nombre ${i + 1}`} placeholder="Nombre y color (lo ve la tienda)" value={p.nombre} onChange={(e) => editar(i, 'nombre', e.target.value)} />
               <select className={`${campo} col-span-2 bg-white ${p.almacen ? '' : 'text-muted'}`} aria-label={`Almacén ${i + 1}`} value={p.almacen} onChange={(e) => editar(i, 'almacen', e.target.value)}>
                 <option value="">Elegí el almacén</option>
-                {ALMACENES.map((a) => <option key={a.codigo} value={a.codigo}>{a.codigo}: {a.nombre}</option>)}
+                {ALMACENES.map((a) => <option key={a.codigo} value={a.codigo}>{a.sinCodigo ? a.nombre : `${a.codigo}: ${a.nombre}`}</option>)}
               </select>
             </div>
           ))}
