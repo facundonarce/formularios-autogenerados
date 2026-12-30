@@ -7,9 +7,9 @@ import { useDatos } from '../lib/datos.jsx';
 import { Card, CardTitle, Selector, Boton, Aviso, LinkCopiable } from './ui.jsx';
 import { SECTORES_STOCK, sectoresDeTienda } from '../../shared/catalog.js';
 import { elegirSectores, vencioSinAbrir } from '../../shared/logic.js';
-import { sectoresParte } from '../../shared/stock.js';
+import { ALMACENES, sectoresParte } from '../../shared/stock.js';
 
-const vacios = (n) => Array.from({ length: n }, () => ({ sku: '', nombre: '', cantidad: '' }));
+const vacios = (n) => Array.from({ length: n }, () => ({ sku: '', nombre: '', cantidad: '', almacen: '' }));
 const campo = 'rounded-xl border border-borde px-3 py-2 text-sm text-tx w-full min-w-0 focus:outline-none focus:border-marca';
 
 export default function GenerarControl() {
@@ -38,8 +38,8 @@ export default function GenerarControl() {
 
   const editar = (i, k, v) => setProductos((ps) => ps.map((p, j) => (j === i ? { ...p, [k]: v } : p)));
   const alternar = (clase, s) => setCambios((c) => ({ ...c, [clase]: elegidos[clase].includes(s) ? elegidos[clase].filter((x) => x !== s) : [...elegidos[clase], s] }));
-  const cargados = productos.filter((p) => p.sku.trim() || p.nombre.trim() || p.cantidad);
-  const listo = cargados.length > 0 && cargados.every((p) => p.sku.trim() && Number(p.cantidad) >= 1);
+  const cargados = productos.filter((p) => p.sku.trim() || p.nombre.trim() || p.cantidad || p.almacen);
+  const listo = cargados.length > 0 && cargados.every((p) => p.sku.trim() && Number(p.cantidad) >= 1 && p.almacen);
 
   async function generar() {
     setOcupado(true);
@@ -79,9 +79,13 @@ export default function GenerarControl() {
               <input className={campo} aria-label={`SKU ${i + 1}`} placeholder={`SKU ${i + 1}`} value={p.sku} onChange={(e) => editar(i, 'sku', e.target.value)} />
               <input className={campo} aria-label={`Cantidad ${i + 1}`} placeholder="Cantidad" type="number" min="1" step="1" inputMode="numeric" value={p.cantidad} onChange={(e) => editar(i, 'cantidad', e.target.value)} />
               <input className={`${campo} col-span-2`} aria-label={`Nombre ${i + 1}`} placeholder="Nombre y color (lo ve la tienda)" value={p.nombre} onChange={(e) => editar(i, 'nombre', e.target.value)} />
+              <select className={`${campo} col-span-2 bg-white ${p.almacen ? '' : 'text-muted'}`} aria-label={`Almacén ${i + 1}`} value={p.almacen} onChange={(e) => editar(i, 'almacen', e.target.value)}>
+                <option value="">Elegí el almacén</option>
+                {ALMACENES.map((a) => <option key={a.codigo} value={a.codigo}>{a.codigo}: {a.nombre}</option>)}
+              </select>
             </div>
           ))}
-          <p className="text-[11px] text-muted">La cantidad no se le muestra a la tienda: se usa para avisar si el conteo no coincide.</p>
+          <p className="text-[11px] text-muted">La tienda ve el producto y el almacén, pero no la cantidad: se usa para avisar si el conteo no coincide.</p>
         </div>
         {chips('sectores_producto', 'Sectores por tipo de producto', SECTORES_STOCK)}
         {chips('sectores_estado', 'Sectores por estado', sectoresDeTienda(tienda))}

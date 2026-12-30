@@ -134,7 +134,7 @@ export function generarDemo(ahora = new Date()) {
     .forEach(([sku, producto, esperadas, contado, leidas]) => parte({
       clase: 'conteo', sku, producto, stock_sistema: esperadas, contado, diferencia: contado - esperadas, etiqueta_coincide: 'SI',
       reglas: [{ id: 'juntos', cumple: 'Si', motivo: 'Las cajas se ven juntas en el piso' }, { id: 'etiquetas', cumple: sku === 'CUN-Z-BL' ? 'No' : 'Si', motivo: `Etiquetas leídas: ${leidas}.${sku === 'CUN-Z-BL' ? ' Cajas que parecen bajadas y sin etiqueta leída: 1; no se cuentan.' : ''}` }],
-      motivo: `Cajas juntas en el piso, con etiqueta ${sku}`, confianza: 85, detalle: { etiquetas_leidas: leidas, sin_leer: sku === 'CUN-Z-BL' ? 1 : 0, codigos: [sku] },
+      motivo: `Cajas juntas en el piso, con etiqueta ${sku}`, confianza: 85, detalle: { almacen: { 'BEV-V3-NM': 'O', 'BUT-X1-GR': 'SD' }[sku] || 'R', etiquetas_leidas: leidas, sin_leer: sku === 'CUN-Z-BL' ? 1 : 0, codigos: [sku] },
     }));
   fs.tomas = conteos.map((c) => c.id).join(',');
   formularios.push(fs);

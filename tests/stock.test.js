@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { armarPromptStock, armarPromptSectores, contarStock, evaluarSectores } from '../api/_lib/gemini.js';
-import { REGLAS_STOCK, skuAparte, resultadoConteo, resultadoSector, motivoSector, instruccionParte, mostrarParte } from '../shared/stock.js';
+import { REGLAS_STOCK, reglasDe, skuAparte, resultadoConteo, resultadoSector, motivoSector, instruccionParte, mostrarParte } from '../shared/stock.js';
 
 const tienda = { nombre: 'Tienda Recoleta' };
 const archivos = [{ bytes: new Uint8Array([1]), mime: 'video/webm' }];
@@ -17,6 +17,20 @@ async function conRespuesta(json, fn) {
 test('el prompt del conteo no dice cuántas unidades se esperan', () => {
   const p = armarPromptStock({ conteo: { sku: 'BEV-V3', producto: 'Beverly', stock_sistema: 7351 }, tienda, reglas: REGLAS_STOCK });
   assert.ok(p.includes('BEV-V3') && !p.includes('7351'));
+});
+
+test('almacén: la tienda lo ve en negrita y la IA sabe cuándo hay unidades sin caja', () => {
+  const c = (almacen) => ({ clase: 'conteo', sku: 'CO016', producto: 'Cochecito Beverly', detalle: { almacen } });
+  const prompt = (a) => armarPromptStock({ conteo: c(a), tienda, reglas: reglasDe(c(a)) });
+  assert.match(instruccionParte(c('O')), /^Contame el SKU CO016 - Cochecito Beverly, la cantidad que haya en el almacén de \*\*Outlet\*\*\.\nBuscá/);
+  assert.match(mostrarParte(c('O'))[0], /\*\*Outlet\*\*/);
+  assert.match(instruccionParte(c('E')), /salón/);
+  assert.match(instruccionParte(c(undefined)), /^Buscá todas/, 'controles anteriores, sin almacén');
+  assert.doesNotMatch(prompt('SD'), /armadas|salón/);
+  assert.match(prompt('O'), /armadas, sin caja/);
+  assert.match(prompt('O'), /juntos:/);
+  assert.match(prompt('E'), /salón de ventas/);
+  assert.doesNotMatch(prompt('E'), /juntos:|depósito lleno|apoyadas directamente/);
 });
 
 test('la posición del cartel se pide solo en los sectores por tipo de producto', () => {

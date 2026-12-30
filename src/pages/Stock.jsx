@@ -7,7 +7,7 @@ import { api } from '../lib/api.js';
 import { Card, CardTitle, Tabla, Boton, Badge, Guion, Drawer, LinkCopiable, Aviso, Modal } from '../components/ui.jsx';
 import GenerarControl from '../components/GenerarControl.jsx';
 import { fechaHora, TONO_ESTADO, nombreEstado } from '../lib/format.js';
-import { skuAparte, textoRegla as nombreRegla, motivoSector, esConteo, claseDe, nombreParte, resultadoConteo, resultadoSector, sectoresParte } from '../../shared/stock.js';
+import { almacenDe, skuAparte, textoRegla as nombreRegla, motivoSector, esConteo, claseDe, nombreParte, resultadoConteo, resultadoSector, sectoresParte } from '../../shared/stock.js';
 
 export default function Stock() {
   const { data, d, accion } = useDatos();
@@ -116,6 +116,7 @@ function DetalleControl({ control: f, puede, umbral, onCerrar }) {
                   <div className="text-[10px] uppercase font-bold text-muted">Parte {i + 1} · {claseDe(c)}</div>
                   <div className="font-bold text-tx">{nombreParte(c)}</div>
                   {skuAparte(c) && <div className="text-[11px] text-muted">{c.sku}</div>}
+                  {almacenDe(c) && <div className="text-xs text-tx2 mt-0.5">Almacén: <b className="text-tx">{almacenDe(c).nombre}</b></div>}
                 </div>
                 <div className="flex items-center gap-2">
                   {res && <Badge tono={res.tono}>{res.texto}</Badge>}

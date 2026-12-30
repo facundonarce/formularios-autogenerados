@@ -1,6 +1,6 @@
 // Agente evaluador: manda el video de una toma a Gemini con las preguntas que cubre
 // y recibe una respuesta por pregunta, con confianza, motivo y segundo del video.
-import { POSICIONES, POSICION_NO_DEFINIDA, SECTOR_RESERVAS, cajaEnL, elegirLectura, resumirCajas } from '../../shared/stock.js';
+import { POSICIONES, POSICION_NO_DEFINIDA, SECTOR_RESERVAS, almacenDe, cajaEnL, elegirLectura, resumirCajas } from '../../shared/stock.js';
 
 const BASE = 'https://generativelanguage.googleapis.com';
 // GEMINI_MODEL puede tener varios modelos separados por coma: si el primero está saturado se prueba el siguiente.
@@ -167,24 +167,30 @@ function textoDuracion(duraciones) {
 
 // La cantidad esperada NO va en el prompt: la IA tiene que contar sin saber cuánto debería dar.
 export function armarPromptStock({ conteo, tienda, reglas, cantidad = 1, duraciones = [] }) {
-  return `Sos auditor de stock de Carestino (productos para bebés). Recibís ${cantidad > 1 ? `${cantidad} videos grabados` : 'un video grabado'} en el depósito de "${tienda.nombre}" para contar un producto. ${textoDuracion(duraciones)}
+  const almacen = almacenDe(conteo);
+  const sinCaja = almacen?.sinCaja ? `
+
+Este conteo es del almacén "${almacen.nombre}": las unidades pueden estar armadas, sin caja o con la caja abierta. En ese caso cada producto cuenta como una "caja" de la lista, y vale como su etiqueta cualquier cartel de precio, etiqueta o planilla pegada donde se lea qué producto es.` : '';
+  const exhibicion = almacen?.salon ? `
+Al encargado se le pidió recorrer el salón de ventas y filmar cada unidad exhibida con su etiqueta o cartel de precio: no están juntas ni en el piso. El "grupo" son todas las unidades exhibidas de este producto que muestra el video, y no hace falta que estén en el depósito.` : '';
+  return `Sos auditor de stock de Carestino (productos para bebés). Recibís ${cantidad > 1 ? `${cantidad} videos grabados` : 'un video grabado'} en ${almacen?.salon ? 'el salón' : 'el depósito'} de "${tienda.nombre}" para contar un producto. ${textoDuracion(duraciones)}
 Producto a contar: ${[conteo.producto, conteo.color].filter(Boolean).join(' ') || 'el que corresponde al código'} (SKU ${conteo.sku}).${cajaEnL(conteo) ? '\nLa caja de este producto tiene forma de L y se guarda encastrada de a dos.' : ''}
 
-Al encargado se le pidió bajar todas las unidades, ponerlas juntas en el piso, filmarlas en una misma imagen y después enfocar la etiqueta de cada una.
-Es un depósito lleno: alrededor hay otras cajas, muchas veces iguales, sobre pallets, apiladas, en estanterías o contra las paredes. Esas NO son parte del conteo, aunque sean del mismo producto.
+${exhibicion ? exhibicion.trim() : `Al encargado se le pidió bajar todas las unidades, ponerlas juntas en el piso, filmarlas en una misma imagen y después enfocar la etiqueta de cada una.
+Es un depósito lleno: alrededor hay otras cajas, muchas veces iguales, sobre pallets, apiladas, en estanterías o contra las paredes. Esas NO son parte del conteo, aunque sean del mismo producto.`}${sinCaja}
 
 Qué tenés que hacer:
-1) "cajas": la lista de las cajas bajadas para el conteo, un elemento por caja. Son las que están apoyadas directamente en el piso, en el grupo que se armó para contar, y las que el encargado recorre enfocando su etiqueta. No incluyas las que están sobre pallets, apiladas, en estanterías o al fondo o a los costados del grupo.
+1) "cajas": ${almacen?.salon ? 'la lista de las unidades exhibidas de este producto, un elemento por unidad.' : 'la lista de las cajas bajadas para el conteo, un elemento por caja. Son las que están apoyadas directamente en el piso, en el grupo que se armó para contar, y las que el encargado recorre enfocando su etiqueta. No incluyas las que están sobre pallets, apiladas, en estanterías o al fondo o a los costados del grupo.'}
    Armala siguiendo el recorrido de las etiquetas, caja por caja. Si la cámara vuelve a una caja que ya está en la lista${cantidad > 1 ? ', también en otro video,' : ''} no la agregues de nuevo: fijate en su lugar dentro del grupo. Para cada caja:
    - "ubicacion": dónde está dentro del grupo (por ejemplo "adelante a la izquierda").
    - "etiqueta_leida": true si en algún momento del video se llega a leer la etiqueta de esa caja, aunque esté al revés, de costado o se vea solo unos instantes. Antes de poner false, buscala en todo el video, también en las cajas de más abajo y de más arriba.
    - "codigo": el código que dice su etiqueta, tal como figura (vacío si no se leyó).
    - "es_del_producto": true si su etiqueta corresponde a este SKU o producto y color. Si no se leyó, false.
-   Después volvé a la imagen donde se ven todas juntas y agregá las que estén en el piso, dentro del grupo, y no se hayan enfocado, con "etiqueta_leida" en false. Ante la duda de si una caja es del grupo o del resto del depósito, no la agregues.
+   Después volvé a la imagen donde se ven todas juntas y agregá las que estén ${almacen?.salon ? '' : 'en el piso, '}dentro del grupo y no se hayan enfocado, con "etiqueta_leida" en false. Ante la duda de si una caja es del grupo o del resto del depósito, no la agregues.
    - "caja_completa": true si se distingue como una caja entera y separada, con sus propios bordes. false si puede ser otra cara o un tramo de una caja que ya está en la lista.
    Hay cajas en forma de L, que se apilan encastradas de a dos: el tramo vertical y el horizontal de una L son UNA sola caja, aunque parezcan dos. Antes de agregar una caja sin etiqueta, seguí el cartón: si continúa sin un corte ni una separación hasta una caja que ya está en la lista, es la misma y no va.
-2) Revisá cada regla y respondé "Si", "No" o "No se puede relevar", con un motivo corto y concreto:
-${reglas.map((r) => `   - ${r.id}: ${r.texto}`).join('\n')}
+${reglas.length ? `2) Revisá cada regla y respondé "Si", "No" o "No se puede relevar", con un motivo corto y concreto:
+${reglas.map((r) => `   - ${r.id}: ${r.texto}`).join('\n')}` : '2) "reglas": una lista vacía.'}
 3) "motivo": en una frase, dónde está el grupo de cajas, qué dicen las etiquetas y si hay alguna de otro producto.
    En los motivos no escribas cantidades de cajas ni de etiquetas: el total se saca de la lista.
 4) "confianza" (0 a 100): qué tan seguro estás de la lista. Bajala si hay cajas tapadas, si no se ven todas juntas o si cuesta separar el grupo del resto del depósito.

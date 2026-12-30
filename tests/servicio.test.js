@@ -479,7 +479,8 @@ test('control de stock: SKUs y cantidad del panel, sectores con la posición del
   await assert.rejects(() => crear({ productos: ['A', 'B', 'C', 'D'].map((sku) => ({ sku, cantidad: 1 })) }), /hasta 3/);
   await assert.rejects(() => crear({ productos: [p1], sectoresProducto: ['Inventado'] }), /no existe/);
 
-  const r = await crear({ productos: [p1, { sku: 'BUT-X1', nombre: '', cantidad: 3 }, { sku: '', nombre: '', cantidad: '' }], sectoresProducto: ['Cochecitos', 'Butacas'], sectoresEstado: ['Outlet'] });
+  await assert.rejects(() => crear({ productos: [{ ...p1, almacen: 'XX' }] }), /no existe/);
+  const r = await crear({ productos: [{ ...p1, almacen: 'O' }, { sku: 'BUT-X1', nombre: '', cantidad: 3 }, { sku: '', nombre: '', cantidad: '' }], sectoresProducto: ['Cochecitos', 'Butacas'], sectoresEstado: ['Outlet'] });
   assert.equal(r.productos, 2);
   assert.match(r.link, /^https:\/\/x\/conteo\//, 'link propio del control de stock');
   await assert.rejects(() => crear({ productos: [p1] }), /en curso/);
@@ -490,6 +491,7 @@ test('control de stock: SKUs y cantidad del panel, sectores con la posición del
   const p = await s.abrir(f.token);
   assert.equal(p.tomas.length, 4);
   assert.match(p.tomas[0].mostrar[0], /^Butacas, en el depósito: el cartel/);
+  assert.match(p.tomas[2].instruccion, /^Contame el SKU BEV-V3-NM - Cochecito Beverly V3 Negro melange, la cantidad que haya en el almacén de \*\*Outlet\*\*\./);
   assert.equal(p.tomas[3].nombre, 'SKU BUT-X1', 'sin nombre se muestra el SKU');
   const ident = await s.identificar({ token: f.token, dni: '30111222', selfie: selfieB64 });
   assert.ok(!JSON.stringify([p, ident]).includes('7351'), 'la cantidad esperada no llega a la tablet');
@@ -503,6 +505,7 @@ test('control de stock: SKUs y cantidad del panel, sectores con la posición del
   assert.match(porProducto.detalle.sectores[0].captura, /^CAP/);
   assert.equal(porProducto.detalle.sectores[1].captura, '', 'sin segundo no hay captura');
   assert.equal(Number(conteo.diferencia), 3 - 7351);
+  assert.equal(conteo.detalle.almacen, 'O', 'la evaluación no pierde el almacén');
 
   const antes = llamadasStock.length;
   await assert.rejects(async () => s.reevaluar(await s.cargar(), f.id), /No hay tomas con error/);
@@ -518,6 +521,7 @@ test('control de stock: SKUs y cantidad del panel, sectores con la posición del
   assert.ok(pdf.length > 1000);
   assert.match(resumen, /alertas/);
   assert.match(resumen, /Faltan 7348 · esperadas 7351, contadas 3/);
+  assert.match(resumen, /Almacén: Outlet: Faltan/);
   assert.match(resumen, /SKU BUT-X1: sin contar/);
   assert.match(resumen, /Sectores a corregir: 1 de 3/);
   const ds = s.dataset(await s.cargar());
@@ -527,7 +531,7 @@ test('control de stock: SKUs y cantidad del panel, sectores con la posición del
 test('control de stock: vencido no bloquea, se vuelve a enviar y se cancela desde el panel', async () => {
   const tienda = db.Tiendas[1];
   const { crearControlStock } = await import('../api/_lib/stock.js');
-  const pedido = { productos: [{ sku: 'BT016', nombre: 'Dublin', cantidad: 6 }], sectoresProducto: ['Cunas'], sectoresEstado: ['Reservas'] };
+  const pedido = { productos: [{ sku: 'BT016', nombre: 'Dublin', cantidad: 6, almacen: 'O' }, { sku: 'BT016', nombre: 'Dublin', cantidad: 2, almacen: 'SD' }], sectoresProducto: ['Cunas'], sectoresEstado: ['Reservas'] };
   const a = await crearControlStock(await s.cargar(), tienda.id, admin, 'https://x', pedido);
   const fa = db.Formularios.find((x) => x.id === a.id);
   const min = (n) => new Date(Date.now() - n * 60000).toISOString();
@@ -544,7 +548,8 @@ test('control de stock: vencido no bloquea, se vuelve a enviar y se cancela desd
   const b = await s.reenviarControl(ctx, a.id, admin, 'https://x');
   const fb = db.Formularios.find((x) => x.id === b.id);
   const partes = db.Conteos.filter((c) => c.formulario_id === b.id);
-  assert.deepEqual(partes.map((c) => c.clase), ['sectores_producto', 'sectores_estado', 'conteo']);
+  assert.deepEqual(partes.map((c) => c.clase), ['sectores_producto', 'sectores_estado', 'conteo', 'conteo']);
+  assert.deepEqual(partes.slice(2).map((c) => c.detalle.almacen), ['O', 'SD'], 'se vuelve a enviar con los mismos almacenes');
   assert.deepEqual([partes[2].sku, partes[2].producto, partes[2].stock_sistema, partes[2].contado], ['BT016', 'Dublin', 6, undefined]);
 
   await assert.rejects(async () => crearControlStock(await s.cargar(), tienda.id, admin, 'https://x', pedido), /en curso/);

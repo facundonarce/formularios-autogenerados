@@ -3,7 +3,7 @@
 // No lleva puntaje: el resultado es la diferencia contra la cantidad esperada y cómo están los sectores.
 import { randomToken, randomCode } from '../../shared/logic.js';
 import { sectoresDeTienda, SECTORES_STOCK } from '../../shared/catalog.js';
-import { skuAparte, esConteo, instruccionParte, mostrarParte, nombreParte, resultadoConteo, resultadoSector, motivoSector, sectoresParte, textoRegla, REGLAS_STOCK } from '../../shared/stock.js';
+import { ALMACENES, almacenDe, reglasDe, skuAparte, esConteo, instruccionParte, mostrarParte, nombreParte, resultadoConteo, resultadoSector, motivoSector, sectoresParte, textoRegla } from '../../shared/stock.js';
 import { agregarFilas, actualizarFilas, parseJson } from './sheets.js';
 import { contarStock, evaluarSectores } from './gemini.js';
 import { descargar, subirChico, hacerPublico, linkPublico } from './drive.js';
@@ -27,7 +27,7 @@ export function partesDe(ctx, f) {
   const partes = String(f.tomas).split(',').filter(Boolean).map((id) => parteDe(ctx, id)).filter(Boolean);
   const sectores = (clase) => partes.filter((c) => c.clase === clase).flatMap(sectoresParte).map((s) => s.sector);
   return {
-    productos: partes.filter(esConteo).map((c) => ({ sku: c.sku, nombre: c.producto, cantidad: c.stock_sistema })),
+    productos: partes.filter(esConteo).map((c) => ({ sku: c.sku, nombre: c.producto, cantidad: c.stock_sistema, almacen: c.detalle.almacen || '' })),
     sectoresProducto: sectores('sectores_producto'),
     sectoresEstado: sectores('sectores_estado'),
   };
@@ -35,17 +35,18 @@ export function partesDe(ctx, f) {
 
 /* ---------------- Envío ---------------- */
 
-// Los SKUs a contar vienen del panel: [{ sku, nombre, cantidad }].
+// Los SKUs a contar vienen del panel: [{ sku, nombre, cantidad, almacen }]. El mismo SKU se puede contar en dos almacenes.
 function validarProductos(productos, max) {
-  const lista = productos.map((p) => ({ sku: String(p?.sku ?? '').trim(), nombre: String(p?.nombre ?? '').trim(), cantidad: String(p?.cantidad ?? '').trim() }))
+  const lista = productos.map((p) => ({ sku: String(p?.sku ?? '').trim(), nombre: String(p?.nombre ?? '').trim(), cantidad: String(p?.cantidad ?? '').trim(), almacen: String(p?.almacen ?? '').trim() }))
     .filter((p) => p.sku || p.nombre || p.cantidad);
   if (!lista.length) throw error(400, 'Cargá al menos un SKU para contar');
   if (lista.length > max) throw error(400, `Se pueden contar hasta ${max} productos por control`);
   for (const p of lista) {
     if (!p.sku) throw error(400, 'Falta el SKU de un producto');
     if (!/^\d+$/.test(p.cantidad) || Number(p.cantidad) < 1) throw error(400, `La cantidad de ${p.sku} tiene que ser un número entero, de 1 en adelante`);
+    if (p.almacen && !ALMACENES.some((a) => a.codigo === p.almacen)) throw error(400, `El almacén de ${p.sku} no existe`);
   }
-  if (new Set(lista.map((p) => p.sku.toUpperCase())).size !== lista.length) throw error(400, 'Hay un SKU repetido');
+  if (new Set(lista.map((p) => `${p.sku.toUpperCase()}|${p.almacen}`)).size !== lista.length) throw error(400, 'Hay un SKU repetido en el mismo almacén');
   return lista;
 }
 
@@ -75,7 +76,7 @@ export async function crearControlStock(ctx, tiendaId, usuario, baseUrl, { produ
   const partes = [
     ...sectores('sectores_producto', porProducto),
     ...sectores('sectores_estado', porEstado),
-    ...contar.map((p) => parte({ clase: 'conteo', sku: p.sku, producto: p.nombre, stock_sistema: Number(p.cantidad) })),
+    ...contar.map((p) => parte({ clase: 'conteo', sku: p.sku, producto: p.nombre, stock_sistema: Number(p.cantidad), ...(p.almacen ? { detalle: { almacen: p.almacen } } : {}) })),
   ];
   f.tomas = partes.map((c) => c.id).join(',');
   await agregarFilas('Formularios', [f]);
@@ -110,11 +111,11 @@ async function capturar(archivos, x, nombre) {
 
 async function resultadoIA(c, archivos, tienda, duraciones, nombre) {
   if (esConteo(c)) {
-    const r = await contarStock({ archivos, conteo: c, tienda, reglas: REGLAS_STOCK, duraciones });
+    const r = await contarStock({ archivos, conteo: c, tienda, reglas: reglasDe(c), duraciones });
     return {
       contado: r.contado, diferencia: r.contado - Number(c.stock_sistema), etiqueta_coincide: r.etiqueta_coincide ? 'SI' : 'NO',
       reglas: r.reglas, motivo: r.motivo, confianza: r.confianza, segundo: Number(r.segundo) >= 0 ? Math.round(Number(r.segundo)) : -1,
-      captura: await capturar(archivos, r, nombre), detalle: { etiquetas_leidas: r.etiquetas_leidas, sin_leer: r.sin_leer, lecturas: r.lecturas, acuerdo: r.acuerdo, codigos: r.codigos, cajas: r.cajas },
+      captura: await capturar(archivos, r, nombre), detalle: { ...(c.detalle.almacen ? { almacen: c.detalle.almacen } : {}), etiquetas_leidas: r.etiquetas_leidas, sin_leer: r.sin_leer, lecturas: r.lecturas, acuerdo: r.acuerdo, codigos: r.codigos, cajas: r.cajas },
     };
   }
   const evaluados = await evaluarSectores({ archivos, clase: c.clase, sectores: sectoresParte(c).map((s) => s.sector), tienda, duraciones });
@@ -146,6 +147,8 @@ export async function evaluarParte(ctx, f, evs) {
 }
 
 /* ---------------- Reporte ---------------- */
+
+const enAlmacen = (c) => (almacenDe(c) ? ` · Almacén: ${almacenDe(c).nombre}` : '');
 
 const chipRegla = (v) => {
   const n = String(v || '').toLowerCase();
@@ -201,7 +204,7 @@ export async function datosReporteStock(ctx, f, { imagenes = true, fechaLocal })
       }
     }
     tomas.push({
-      id: String(i + 1), nombre: `${nombreParte(c)}${skuAparte(c) ? ` · ${c.sku}` : ''}`,
+      id: String(i + 1), nombre: `${nombreParte(c)}${skuAparte(c) ? ` · ${c.sku}` : ''}${enAlmacen(c)}`,
       resumen: evs.length ? `${evs.length > 1 ? `${evs.length} videos · ` : ''}${evs.reduce((a, e) => a + (Number(e.segundos) || 0), 0)}s` : 'No se cargó',
       estadoColor: evs.length ? '' : 'mal', filas, videos,
       vacio: evs.length ? (evs.some((e) => e.error) ? 'La IA no pudo evaluar esta parte. Se puede reevaluar desde el panel.' : 'Sin resultado de la IA.') : 'No se cargaron videos de esta parte.',
@@ -217,8 +220,8 @@ export async function datosReporteStock(ctx, f, { imagenes = true, fechaLocal })
   // Resumen que acompaña al PDF en Slack: la alerta se ve sin abrir el archivo.
   const resumen = [
     cuantos('mal') || cuantos('medio') || sinEvaluar ? ':warning: Conteo con alertas' : ':white_check_mark: Conteo OK',
-    ...resultados.map(({ c, res }) => `• ${nombreParte(c)}${skuAparte(c) ? ` (${c.sku})` : ''}: ${res.texto} · esperadas ${c.stock_sistema}, contadas ${c.contado}`),
-    ...conteos.filter((c) => !c.evaluado_at).map((c) => `• ${nombreParte(c)}: sin contar`),
+    ...resultados.map(({ c, res }) => `• ${nombreParte(c)}${skuAparte(c) ? ` (${c.sku})` : ''}${enAlmacen(c)}: ${res.texto} · esperadas ${c.stock_sistema}, contadas ${c.contado}`),
+    ...conteos.filter((c) => !c.evaluado_at).map((c) => `• ${nombreParte(c)}${enAlmacen(c)}: sin contar`),
     ...(sectores.length ? [`• Sectores a corregir: ${sectoresMal} de ${sectores.length}`] : []),
   ].join('\n');
   return {

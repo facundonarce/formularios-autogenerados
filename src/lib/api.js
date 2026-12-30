@@ -160,9 +160,9 @@ export const api = {
         const partes = [
           { id: 'C-1', clase: 'sectores_producto', detalle: sectores('Butacas', 'Cochecitos', 'Lactancia') },
           { id: 'C-2', clase: 'sectores_estado', detalle: sectores('Esperando partes', 'Outlet', 'Reservas') },
-          { id: 'C-3', clase: 'conteo', sku: 'BEV-V3-NM', producto: 'Cochecito Beverly V3 Negro melange' },
-          { id: 'C-4', clase: 'conteo', sku: 'BUT-X1-GR', producto: 'Butaca X1 Gris' },
-          { id: 'C-5', clase: 'conteo', sku: 'CUN-Z-BL', producto: '' },
+          { id: 'C-3', clase: 'conteo', sku: 'CO016', producto: 'Cochecito Beverly', detalle: { almacen: 'O' } },
+          { id: 'C-4', clase: 'conteo', sku: 'BUT-X1-GR', producto: 'Butaca X1 Gris', detalle: { almacen: 'SD' } },
+          { id: 'C-5', clase: 'conteo', sku: 'CUN-Z-BL', producto: 'Cuna Z Blanca', detalle: { almacen: 'E' } },
         ];
         return {
           id: 'S-DEMO', tienda: { nombre: 'Tienda Recoleta', pais: 'Argentina' }, tipo: 'stock', limite: null, identificado: false,

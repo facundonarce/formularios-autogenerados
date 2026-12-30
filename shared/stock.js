@@ -9,6 +9,21 @@ export const POSICION_NO_DEFINIDA = 'Sin definir';
 // En este sector, además, cada producto tiene que tener pegado el remito de su reserva.
 export const SECTOR_RESERVAS = 'Reservas';
 
+// Almacenes del sistema: cada SKU se cuenta en uno. A la tienda se le muestra el nombre, no el código.
+// sinCaja: las unidades pueden estar armadas o con la caja abierta. salon: están exhibidas, no se bajan ni se juntan.
+export const ALMACENES = [
+  { codigo: 'SD', nombre: 'Stock Disponible' },
+  { codigo: 'R', nombre: 'Reservas' },
+  { codigo: 'RT', nombre: 'Retira' },
+  { codigo: 'E', nombre: 'Exhibición', sinCaja: true, salon: true },
+  { codigo: 'O', nombre: 'Outlet', sinCaja: true },
+  { codigo: 'EP', nombre: 'Esperando partes', sinCaja: true },
+  { codigo: 'S', nombre: 'Scrap', sinCaja: true },
+  { codigo: 'ED', nombre: 'Egresos Devoluciones', sinCaja: true },
+];
+// Almacén de un conteo. Los controles anteriores a este dato no lo tienen.
+export const almacenDe = (c) => (esConteo(c) && ALMACENES.find((a) => a.codigo === c.detalle?.almacen)) || null;
+
 const TITULO_SECTORES = { sectores_producto: 'Depósito: sectores por tipo de producto', sectores_estado: 'Depósito: sectores por estado' };
 export const esConteo = (c) => c.clase === 'conteo';
 export const claseDe = (c) => (esConteo(c) ? 'Conteo' : 'Sectores');
@@ -17,6 +32,9 @@ export const claseDe = (c) => (esConteo(c) ? 'Conteo' : 'Sectores');
 export const REGLAS_STOCK = [
   { id: 'juntos', texto: 'Se bajaron las unidades y se ven todas juntas en una misma imagen' },
 ];
+
+// En Exhibición las unidades no se juntan.
+export const reglasDe = (c) => (almacenDe(c)?.salon ? [] : REGLAS_STOCK);
 
 export const textoRegla = (id) => (id === 'etiquetas' ? 'Se enfocó la etiqueta de cada unidad y se lee' : REGLAS_STOCK.find((x) => x.id === id)?.texto || id);
 
@@ -33,12 +51,22 @@ export function instruccionParte(c) {
     const reservas = sectoresParte(c).some((s) => s.sector === SECTOR_RESERVAS) ? ' En Reservas, enfocá de cerca el remito pegado en cada producto.' : '';
     return `Andá al depósito. Para cada sector de la lista, enfocá primero su cartel, que se lea y se vea cómo está colocado, y después mostrá todo lo que hay en ese sector. Si está vacío, mostralo vacío.${reservas}`;
   }
+  const almacen = almacenDe(c);
+  if (almacen) {
+    const producto = c.producto ? (skuAparte(c) ? `${c.sku} - ${c.producto}` : c.producto) : c.sku;
+    const pedido = `Contame el SKU ${producto}, la cantidad que haya en el almacén de **${almacen.nombre}**.`;
+    if (almacen.salon) return `${pedido}\nRecorré el salón y filmá cada unidad exhibida: primero entera y después, sin cortar, su etiqueta o cartel de precio de cerca, que se lea.`;
+    return `${pedido}\nBuscá todas las unidades de ese almacén, bajalas y ponelas juntas en el piso, separadas de las demás. No sumes las de otros almacenes. Filmá primero todas en una misma imagen y después, sin cortar, enfocá de cerca la etiqueta de cada una.`;
+  }
   return `Buscá todas las unidades de ${nombreParte(c)}${skuAparte(c) ? ` (SKU ${c.sku})` : ''} en el depósito, bajalas y ponelas juntas en el piso, separadas de las demás cajas. Filmá primero todas en una misma imagen y después, sin cortar, enfocá de cerca la etiqueta de cada una.`;
 }
 
 export function mostrarParte(c) {
   if (c.clase === 'sectores_producto') return sectoresParte(c).map((s) => `${s.sector}, en el depósito: el cartel y el grupo de productos, juntos en la imagen`);
   if (c.clase === 'sectores_estado') return sectoresParte(c).map((s) => `${s.sector}, en el depósito: el cartel y ${s.sector === SECTOR_RESERVAS ? 'cada producto con su remito pegado' : 'lo que hay en el sector'}`);
+  const almacen = almacenDe(c);
+  if (almacen?.salon) return [`Todas las unidades del almacén de **${almacen.nombre}**, una por una`, 'La etiqueta o el cartel de precio de cada unidad, de cerca y que se lea'];
+  if (almacen) return [`Todas las unidades del almacén de **${almacen.nombre}**, juntas en el piso y separadas de las demás`, 'La etiqueta de cada unidad, de cerca y que se lea'];
   return ['Todas las unidades del producto, juntas en el piso y separadas de las demás cajas', 'La etiqueta de cada unidad, de cerca y que se lea'];
 }
 

@@ -6,6 +6,9 @@ import { Camera, Circle, Square, Send, CheckCircle2, AlertTriangle, Timer, UserR
 import { api } from '../lib/api.js';
 import { claseDe } from '../../shared/stock.js';
 
+// Lo que viene entre ** en las instrucciones va en negrita (el almacén a contar).
+const conNegrita = (texto) => String(texto || '').split('**').map((x, i) => (i % 2 ? <b key={i} className="font-bold text-tx">{x}</b> : x));
+
 function elegirMime() {
   const opciones = ['video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4;codecs=avc1,mp4a', 'video/mp4'];
   return opciones.find((m) => window.MediaRecorder?.isTypeSupported?.(m)) || '';
@@ -538,12 +541,14 @@ export default function Tablet({ stock: porRuta = false }) {
           <div className="bg-white rounded-2xl border border-borde p-5">
             <div className="text-xs text-muted font-bold uppercase">{esStock ? `Parte ${indice + 1} de ${form.tomas.length} · ${claseDe(toma)}` : `Toma ${indice + 1} de ${form.tomas.length}`}</div>
             <div className="text-lg font-bold text-tx mt-0.5">{toma.nombre}</div>
-            <p className="text-sm text-tx2 mt-1.5">{toma.instruccion}</p>
+            {String(toma.instruccion || '').split('\n').map((x, i, xs) => (
+              <p key={x} className={`mt-1.5 ${xs.length > 1 && i === 0 ? 'text-base text-tx' : 'text-sm text-tx2'}`}>{conNegrita(x)}</p>
+            ))}
             {toma.mostrar?.length > 0 ? (
               <div className="mt-3 rounded-xl bg-marca-bg border border-marca/20 p-3">
                 <div className="text-xs font-bold text-marca uppercase mb-2 inline-flex items-center gap-1.5"><ListChecks className="w-4 h-4" />Tenés que mostrar todo esto</div>
                 <ol className="space-y-1.5">
-                  {toma.mostrar.map((m, i) => <li key={m} className="text-sm text-tx bg-white rounded-lg px-3 py-2 flex gap-2"><b className="text-marca">{i + 1}.</b><span>{m}</span></li>)}
+                  {toma.mostrar.map((m, i) => <li key={m} className="text-sm text-tx bg-white rounded-lg px-3 py-2 flex gap-2"><b className="text-marca">{i + 1}.</b><span>{conNegrita(m)}</span></li>)}
                 </ol>
                 <p className="text-[11px] text-tx2 mt-2">Lo que no se vea en el video cuenta como no cumplido.</p>
               </div>
